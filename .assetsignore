@@ -10,7 +10,7 @@ node_modules
 __pycache__
 .DS_Store
 server
-uji
+tests
 package.json
 package-lock.json
 wrangler.jsonc

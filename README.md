@@ -6,11 +6,11 @@ Game dibuat dengan HTML, CSS, dan JavaScript biasa, tanpa build step. Gambar dib
 
 ## Mode
 
-| Mode | Cara main | Jalan di mana |
-| --- | --- | --- |
-| Sendiri | Lawan komputer: Santai, Biasa, atau Jago | Semua browser |
-| Berdua | Dua pemain di satu layar | Semua browser |
-| Online | HP masing-masing, dengan antrean dan penonton | Lewat Cloudflare Workers, atau sebagai artifact di Claude |
+| Mode    | Cara main                                     | Jalan di mana                                             |
+| ------- | --------------------------------------------- | --------------------------------------------------------- |
+| Sendiri | Lawan komputer: Santai, Biasa, atau Jago      | Semua browser                                             |
+| Berdua  | Dua pemain di satu layar                      | Semua browser                                             |
+| Online  | HP masing-masing, dengan antrean dan penonton | Lewat Cloudflare Workers, atau sebagai artifact di Claude |
 
 ## Menjalankan di komputer
 
@@ -27,30 +27,32 @@ Kontrol papan ketik: `A` tangkis, `S` seruduk, `D` skill. Pemain 2: `J`, `K`, `L
 
 ## Isi repo
 
-| Berkas | Isi |
-| --- | --- |
-| `index.html` | Layar, gaya, dan tombol |
-| `sim.js` | Aturan main dan lawan komputer. Murni, tanpa DOM |
-| `ram.js` | Gambar domba dan arena |
-| `suara.js` | Musik kendang dan efek suara |
-| `game.js` | Kontrol, kamera, efek, dan mode online |
-| `sambungan.js` | Penghubung game ke server online |
-| `server/index.js` | Server online (Cloudflare Worker dan Durable Object) |
-| `wrangler.jsonc` | Pengaturan Cloudflare |
-| `.assetsignore` | Daftar berkas yang tidak disajikan ke pemain |
-| `uji/keseimbangan.js` | Simulasi komputer lawan komputer untuk semua pasangan domba |
-| `uji/server.mjs` | Tes server online |
-| `uji/online.py` | Tes laga online tiga pemain |
-| `uji/sambungan.py` | Tes link undangan dan putus sambung |
+| Berkas                | Isi                                                         |
+| --------------------- | ----------------------------------------------------------- |
+| `index.html`          | Layar, gaya, dan tombol                                     |
+| `sim.js`              | Aturan main dan lawan komputer. Murni, tanpa DOM            |
+| `renderer.js`         | Gambar domba dan arena                                      |
+| `audio.js`            | Musik kendang dan efek suara                                |
+| `game.js`             | Kontrol, kamera, efek, dan mode online                      |
+| `connection.js`       | Penghubung game ke server online                            |
+| `server/index.js`     | Server online (Cloudflare Worker dan Durable Object)        |
+| `wrangler.jsonc`      | Pengaturan Cloudflare                                       |
+| `.assetsignore`       | Daftar berkas yang tidak disajikan ke pemain                |
+| `tests/balance.js`    | Simulasi komputer lawan komputer untuk semua pasangan domba |
+| `tests/server.mjs`    | Tes server online                                           |
+| `tests/online.py`     | Tes laga online tiga pemain                                 |
+| `tests/connection.py` | Tes link undangan dan putus sambung                         |
+
+Nama variabel, fungsi, dan komentar di kode memakai bahasa Inggris. Teks yang dilihat pemain tetap bahasa Indonesia.
 
 ## Mengubah keseimbangan domba
 
 1. Buka `sim.js`.
-2. Ubah angka di `RAMS`: `hp` (darah), `atk` (power), `spd` (lari), `gs` (kecepatan pengukur power).
-3. Jalankan `node uji/keseimbangan.js`.
+2. Ubah angka di `RAMS`: `hp` (darah), `attack` (power), `speed` (lari), `chargeSpeed` (kecepatan pengukur power).
+3. Jalankan `node tests/balance.js`.
 4. Periksa peluang menang tiap domba. Targetnya mendekati 50%.
 
-Rumus kerusakan ada di fungsi `sakit`. Batas seruduk "Mantap" ada di `MANTAP`. Jendela tangkis pas ada di `PAS`.
+Rumus kerusakan ada di fungsi `strikeDamage`. Batas seruduk "Mantap" ada di `STRONG_POWER`. Jendela tangkis pas ada di `PERFECT_BLOCK_TICKS`.
 
 ## Cara kerja mode online
 
@@ -61,7 +63,7 @@ Rumus kerusakan ada di fungsi `sakit`. Batas seruduk "Mantap" ada di `MANTAP`. J
 
 - Server hanya meneruskan data antar-HP. Server tidak tahu aturan main.
 
-Di Claude, komunikasi memakai `room` bawaan (`window.claude.use("room")`). Di tempat lain, `sambungan.js` membuat objek dengan bentuk yang sama di atas WebSocket, jadi `game.js` tidak berbeda.
+Di Claude, komunikasi memakai `room` bawaan (`window.claude.use("room")`). Di tempat lain, `connection.js` membuat objek dengan bentuk yang sama di atas WebSocket, jadi `game.js` tidak berbeda.
 
 Kalau sambungan putus sebentar, HP menyambung lagi sendiri dan laga berlanjut. Kursi pemain disimpan 5 detik saat laga, dan 90 detik saat menunggu di kandang.
 
@@ -88,15 +90,15 @@ Cara lewat terminal: jalankan `npx wrangler login`, lalu `npm run deploy`.
 
 ```sh
 npm run dev                 # biarkan berjalan di terminal lain
-npm run uji                 # keseimbangan domba dan server
+npm test                    # keseimbangan domba dan server
 
 pip install playwright
 playwright install chromium
-python3 uji/sambungan.py                       # link undangan dan putus sambung
-python3 uji/online.py http://127.0.0.1:8787    # laga tiga pemain di server
-python3 uji/online.py 90                       # laga dengan jeda jaringan tiruan 90 ms
+python3 tests/connection.py                     # link undangan dan putus sambung
+python3 tests/online.py http://127.0.0.1:8787   # laga tiga pemain di server
+python3 tests/online.py 90                      # laga dengan jeda jaringan tiruan 90 ms
 ```
 
 ## Lisensi font
 
-Rammetto One (`judul.woff2`) dan Baloo 2 (`baloo-*.woff2`) memakai SIL Open Font License 1.1. Teks lisensinya ada di folder `lisensi-font`.
+Rammetto One (`title.woff2`) dan Baloo 2 (`baloo-*.woff2`) memakai SIL Open Font License 1.1. Teks lisensinya ada di folder `font-licenses`.

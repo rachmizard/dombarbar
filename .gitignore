@@ -1,4 +1,4 @@
-uji/hasil/
+tests/output/
 __pycache__/
 node_modules/
 .venv/

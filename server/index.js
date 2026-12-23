@@ -1,156 +1,352 @@
-/* Dombarbar: server online.
-   Server ini hanya meneruskan keadaan tiap pemain ke pemain lain. Laga tetap dihitung
-   oleh HP tuan rumah (lihat game.js), jadi server tidak perlu tahu aturan main.
+/* Dombarbar: online server.
+   It only relays each player's state to the other players. Matches are still computed by the
+   host's phone (see game.js), so the server does not need to know the rules of the game.
 
-   Pesan dari HP:   {k: kunci}            perkenalan, harus paling dulu
-                    {p: {...}}            ubah keadaanku; nilai null menghapus kolom
-   Pesan ke HP:     {h: id, w: [[id, keadaan], ...]}   selamat datang dan isi lobi
-                    {u: id, p: {...}}     pemain id berubah sebagian
-                    {u: id, f: {...}}     keadaan penuh pemain id
-                    {x: id}               pemain id pergi
-                    {m: 1}                tolong kirim ulang keadaanmu */
+   From a client:  {key}                     introduction, must come first
+                   {patch: {...}}            change my state; a null value removes the field
+   To a client:    {welcome: id, players: [[id, state], ...]}   greeting and lobby contents
+                   {player: id, patch: {...}}   part of player id's state changed
+                   {player: id, state: {...}}   full state of player id
+                   {left: id}                player id is gone
+                   {resend: true}            please send your state again */
 import { DurableObject } from "cloudflare:workers";
 
-const UMUM = ["n", "l", "rm", "j", "hs", "rd"];      // terlihat semua orang di lobi
-const LAGA = ["in", "st"];                           // hanya untuk teman sekandang
-const MAKS_PESAN = 4096, MAKS_PEMAIN = 200, MAKS_PER_DETIK = 60;
-const MAKS_PER_IP = 40;                              // longgar, karena satu operator seluler bisa berbagi satu IP
-const TUNGGU_KENALAN = 5_000;                        // sambungan yang tidak memperkenalkan diri ditutup
-const DIAM = 15_000;                                 // HP yang laga tapi diam selama ini dianggap putus
-const TUNGGU_LAGA = 5_000, TUNGGU_KANDANG = 90_000;  // lama kursi disimpan setelah sambungan putus
-const PAMIT = 4000, GANTI = 4001, NAKAL = 4002;     // kode tutup sambungan
+// Seen by the whole lobby
+const PUBLIC_FIELDS = ["name", "look", "pen", "joinedAt", "hostSince", "readyFor"];
+// Only for players in the same pen
+const PEN_FIELDS = ["input", "penState"];
 
-const saring = (o, kolom) => { const h = {}; for (const k of kolom) if (o[k] != null) h[k] = o[k]; return h; };
+const MAX_MESSAGE_LENGTH = 4096;
+const MAX_PLAYERS = 200;
+const MAX_MESSAGES_PER_SECOND = 60;
+const MAX_MESSAGE_BURST = MAX_MESSAGES_PER_SECOND * 2;
+const MAX_CONNECTIONS_PER_IP = 40; // generous, because a mobile carrier can share one IP
 
-async function idDari(kunci) {
-  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("dombarbar:" + kunci));
-  return [...new Uint8Array(b)].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join("");
+const INTRODUCTION_TIMEOUT_MS = 5_000; // connections that do not introduce themselves are closed
+const SILENCE_TIMEOUT_MS = 15_000; // a client in a match that is silent this long counts as gone
+const SILENCE_SWEEP_INTERVAL_MS = 3_000;
+const MATCH_SEAT_TIMEOUT_MS = 5_000; // how long a seat is kept after the connection drops
+const PEN_SEAT_TIMEOUT_MS = 90_000;
+
+const CLOSE_LEAVING = 4000;
+const CLOSE_REPLACED = 4001;
+const CLOSE_MISBEHAVING = 4002;
+
+function pickFields(state, fields) {
+  const picked = {};
+  for (const field of fields) {
+    if (state[field] != null) picked[field] = state[field];
+  }
+  return picked;
 }
 
-/* Satu jaringan IPv6 punya banyak alamat, jadi yang dihitung adalah /64-nya. */
-function jaringan(ip) {
+function closeQuietly(ws, code, reason) {
+  try {
+    ws.close(code, reason);
+  } catch {
+    // already closed
+  }
+}
+
+async function playerIdFromKey(key) {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode("dombarbar:" + key),
+  );
+  return [...new Uint8Array(digest)]
+    .slice(0, 8)
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+/* One IPv6 network owns many addresses, so its /64 is what gets counted. */
+function networkOf(ip) {
   if (!ip || !ip.includes(":")) return ip || "";
-  const [depan, belakang] = ip.split("::"), a = depan ? depan.split(":") : [], b = belakang ? belakang.split(":") : [];
-  if (belakang !== undefined) while (a.length + b.length < 8) a.push("0");
-  return [...a, ...b].slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(":");
+  const [head, tail] = ip.split("::");
+  const headGroups = head ? head.split(":") : [];
+  const tailGroups = tail ? tail.split(":") : [];
+  if (tail !== undefined) {
+    while (headGroups.length + tailGroups.length < 8) headGroups.push("0");
+  }
+  return [...headGroups, ...tailGroups]
+    .slice(0, 4)
+    .map((group) => parseInt(group, 16).toString(16))
+    .join(":");
 }
 
-function asalCocok(asal, host) {                     // "null" atau alamat rusak dianggap tidak cocok
-  try { return new URL(asal).host === host; } catch { return false; }
+/* "null" and malformed origins count as a mismatch. */
+function originMatchesHost(origin, host) {
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
 }
 
-export class Lobi extends DurableObject {
+function createPlayer(ws, state, now) {
+  return {
+    ws, // null while disconnected
+    state,
+    messageAllowance: MAX_MESSAGE_BURST,
+    allowanceUpdatedAt: now,
+    lastHeardAt: now,
+    leaveTimer: undefined,
+  };
+}
+
+export class Lobby extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.orang = new Map();                          // id -> {ws, q: keadaan, jatah, isi, pulang}
-    this.sapu = 0;
-    this.belumKenal = new Map();                     // ws -> penghitung waktu perkenalan
+    this.players = new Map(); // id -> player
+    this.lastSweepAt = 0;
+    this.introductionTimers = new Map(); // ws -> timer
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
-    // Setelah objek ini tidur dan bangun lagi, keadaan laga hilang: minta semua HP mengirim ulang.
+
+    // Match state is lost when this object hibernates, so after waking up ask every client for it.
     for (const ws of ctx.getWebSockets()) {
-      const a = ws.deserializeAttachment();
-      if (a && a.id) { this.orang.set(a.id, { ws, q: a.q || {}, jatah: MAKS_PER_DETIK * 2, isi: Date.now(), kabar: Date.now() }); this.kirim(ws, { m: 1 }); }
-      else this.tungguKenalan(ws);
+      const attachment = ws.deserializeAttachment();
+      if (attachment && attachment.id) {
+        this.players.set(attachment.id, createPlayer(ws, attachment.state || {}, Date.now()));
+        this.send(ws, { resend: true });
+      } else {
+        this.awaitIntroduction(ws);
+      }
     }
   }
 
-  async fetch(req) {
-    const ip = jaringan(req.headers.get("CF-Connecting-IP")), terbuka = tag => this.ctx.getWebSockets(tag).filter(ws => ws.readyState === WebSocket.OPEN).length;
-    if (terbuka() >= MAKS_PEMAIN) return new Response("Lobi penuh", { status: 503 });
-    if (ip && terbuka(ip) >= MAKS_PER_IP) return new Response("Terlalu banyak sambungan", { status: 429 });
-    const [luar, dalam] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(dalam, ip ? [ip] : []);
-    this.tungguKenalan(dalam);
-    return new Response(null, { status: 101, webSocket: luar });
+  async fetch(request) {
+    const network = networkOf(request.headers.get("CF-Connecting-IP"));
+    if (this.countOpenSockets() >= MAX_PLAYERS) {
+      return new Response("Lobby is full", { status: 503 });
+    }
+    if (network && this.countOpenSockets(network) >= MAX_CONNECTIONS_PER_IP) {
+      return new Response("Too many connections", { status: 429 });
+    }
+    const [client, server] = Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server, network ? [network] : []);
+    this.awaitIntroduction(server);
+    return new Response(null, { status: 101, webSocket: client });
   }
 
-  tungguKenalan(ws) {
-    this.belumKenal.set(ws, setTimeout(() => { this.belumKenal.delete(ws); try { ws.close(NAKAL, "tidak memperkenalkan diri"); } catch { /* sudah tutup */ } }, TUNGGU_KENALAN));
-  }
-  // Penghitung yang masih jalan mencegah server tidur, jadi dibatalkan begitu tidak perlu.
-  batalTunggu(ws) { clearTimeout(this.belumKenal.get(ws)); this.belumKenal.delete(ws); }
-
-  kirim(ws, o) { try { ws.send(typeof o === "string" ? o : JSON.stringify(o)); } catch { /* sudah tutup */ } }
-
-  async webSocketMessage(ws, teks) {
-    let o = null;
-    if (typeof teks === "string" && teks.length <= MAKS_PESAN) try { o = JSON.parse(teks); } catch { /* bukan JSON */ }
-    if (!o || typeof o !== "object") return ws.close(NAKAL, "pesan tidak dikenal");
-    const a = ws.deserializeAttachment();
-    if (!a) return this.kenalan(ws, o);
-    const aku = this.orang.get(a.id);
-    if (!aku || aku.ws !== ws) return;
-
-    const kini = Date.now();
-    aku.jatah = Math.min(MAKS_PER_DETIK * 2, aku.jatah + (kini - aku.isi) * MAKS_PER_DETIK / 1000); aku.isi = aku.kabar = kini;
-    if (--aku.jatah < 0) return ws.close(NAKAL, "terlalu banyak pesan");
-    if (o.p && typeof o.p === "object" && !Array.isArray(o.p)) this.ubah(a.id, aku, o.p);
-    if (kini - this.sapu > 3000) { this.sapu = kini; this.sapuDiam(kini); }
+  countOpenSockets(tag) {
+    return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === WebSocket.OPEN).length;
   }
 
-  async kenalan(ws, o) {
-    if (typeof o.k !== "string" || !/^[a-f0-9]{32}$/.test(o.k)) return ws.close(NAKAL, "kunci salah");
-    this.batalTunggu(ws);
-    const id = await idDari(o.k), lama = this.orang.get(id), kini = Date.now();
-    if (lama) { clearTimeout(lama.pulang); if (lama.ws && lama.ws !== ws) { lama.ws.serializeAttachment(null); try { lama.ws.close(GANTI, "dibuka di tempat lain"); } catch { /* sudah tutup */ } } }
-    const aku = { ws, q: lama ? lama.q : {}, jatah: MAKS_PER_DETIK * 2, isi: kini, kabar: kini };
-    this.orang.set(id, aku); ws.serializeAttachment({ id, q: saring(aku.q, UMUM) });
-    this.kirim(ws, { h: id, w: [...this.orang].filter(([i]) => i !== id).map(([i, x]) => [i, this.terlihat(x, aku)]) });
-    this.siar(id, x => ({ u: id, f: this.terlihat(aku, x) }));
+  awaitIntroduction(ws) {
+    const timer = setTimeout(() => {
+      this.introductionTimers.delete(ws);
+      closeQuietly(ws, CLOSE_MISBEHAVING, "no introduction");
+    }, INTRODUCTION_TIMEOUT_MS);
+    this.introductionTimers.set(ws, timer);
   }
 
-  serumah(a, b) { return a.q.rm != null && a.q.rm === b.q.rm; }
-  terlihat(dari, oleh) { return saring(dari.q, this.serumah(dari, oleh) ? [...UMUM, ...LAGA] : UMUM); }
-  siar(kecuali, buat) { for (const [i, x] of this.orang) if (i !== kecuali && x.ws) { const o = buat(x); if (o) this.kirim(x.ws, o); } }
+  // A pending timer keeps the server from hibernating, so cancel it as soon as it is not needed.
+  cancelIntroductionTimer(ws) {
+    clearTimeout(this.introductionTimers.get(ws));
+    this.introductionTimers.delete(ws);
+  }
 
-  ubah(id, aku, p) {
-    const rumahLama = aku.q.rm, umum = {}, laga = {};
-    for (const k of UMUM) if (k in p) umum[k] = p[k];
-    for (const k of LAGA) if (k in p) laga[k] = p[k];
-    const baru = { ...aku.q };
-    for (const [k, v] of Object.entries({ ...umum, ...laga })) if (v === null) delete baru[k]; else baru[k] = v;
-    if (JSON.stringify(baru).length > MAKS_PESAN) return;
-    aku.q = baru;
-    if (Object.keys(umum).length) aku.ws.serializeAttachment({ id, q: saring(baru, UMUM) });
+  send(ws, message) {
+    try {
+      ws.send(typeof message === "string" ? message : JSON.stringify(message));
+    } catch {
+      // already closed
+    }
+  }
 
-    if (rumahLama !== baru.rm) {                     // pindah kandang: tukar keadaan penuh
-      this.siar(id, x => ({ u: id, f: this.terlihat(aku, x) }));
-      for (const [i, x] of this.orang) if (i !== id && (x.q.rm === baru.rm || x.q.rm === rumahLama)) this.kirim(aku.ws, { u: i, f: this.terlihat(x, aku) });
+  async webSocketMessage(ws, text) {
+    let message = null;
+    if (typeof text === "string" && text.length <= MAX_MESSAGE_LENGTH) {
+      try {
+        message = JSON.parse(text);
+      } catch {
+        // not JSON
+      }
+    }
+    if (!message || typeof message !== "object") {
+      return ws.close(CLOSE_MISBEHAVING, "unknown message");
+    }
+    const attachment = ws.deserializeAttachment();
+    if (!attachment) return this.introduce(ws, message);
+    const player = this.players.get(attachment.id);
+    if (!player || player.ws !== ws) return;
+
+    const now = Date.now();
+    const refill = ((now - player.allowanceUpdatedAt) * MAX_MESSAGES_PER_SECOND) / 1000;
+    player.messageAllowance = Math.min(MAX_MESSAGE_BURST, player.messageAllowance + refill);
+    player.allowanceUpdatedAt = now;
+    player.lastHeardAt = now;
+    player.messageAllowance--;
+    if (player.messageAllowance < 0) return ws.close(CLOSE_MISBEHAVING, "too many messages");
+
+    const { patch } = message;
+    if (patch && typeof patch === "object" && !Array.isArray(patch)) {
+      this.applyPatch(attachment.id, player, patch);
+    }
+    if (now - this.lastSweepAt > SILENCE_SWEEP_INTERVAL_MS) {
+      this.lastSweepAt = now;
+      this.removeSilentPlayers(now);
+    }
+  }
+
+  async introduce(ws, message) {
+    if (typeof message.key !== "string" || !/^[a-f0-9]{32}$/.test(message.key)) {
+      return ws.close(CLOSE_MISBEHAVING, "invalid key");
+    }
+    this.cancelIntroductionTimer(ws);
+    const id = await playerIdFromKey(message.key);
+    const previous = this.players.get(id);
+    if (previous) {
+      clearTimeout(previous.leaveTimer);
+      if (previous.ws && previous.ws !== ws) {
+        previous.ws.serializeAttachment(null);
+        closeQuietly(previous.ws, CLOSE_REPLACED, "opened elsewhere");
+      }
+    }
+    const player = createPlayer(ws, previous ? previous.state : {}, Date.now());
+    this.players.set(id, player);
+    this.saveAttachment(id, player);
+
+    const others = [...this.players].filter(([otherId]) => otherId !== id);
+    this.send(ws, {
+      welcome: id,
+      players: others.map(([otherId, other]) => [otherId, this.visibleState(other, player)]),
+    });
+    this.broadcastFullState(id, player);
+  }
+
+  /* Attachments survive hibernation; only public fields are worth keeping there. */
+  saveAttachment(id, player) {
+    player.ws.serializeAttachment({ id, state: pickFields(player.state, PUBLIC_FIELDS) });
+  }
+
+  inSamePen(a, b) {
+    return a.state.pen != null && a.state.pen === b.state.pen;
+  }
+
+  visibleState(player, viewer) {
+    const fields = this.inSamePen(player, viewer)
+      ? [...PUBLIC_FIELDS, ...PEN_FIELDS]
+      : PUBLIC_FIELDS;
+    return pickFields(player.state, fields);
+  }
+
+  /* createMessage(viewer) may return a falsy value to skip that viewer. */
+  broadcast(exceptId, createMessage) {
+    for (const [id, viewer] of this.players) {
+      if (id === exceptId || !viewer.ws) continue;
+      const message = createMessage(viewer);
+      if (message) this.send(viewer.ws, message);
+    }
+  }
+
+  broadcastFullState(id, player) {
+    this.broadcast(id, (viewer) => ({ player: id, state: this.visibleState(player, viewer) }));
+  }
+
+  applyPatch(id, player, patch) {
+    const previousPen = player.state.pen;
+    const publicPatch = {};
+    const penPatch = {};
+    for (const field of PUBLIC_FIELDS) {
+      if (field in patch) publicPatch[field] = patch[field];
+    }
+    for (const field of PEN_FIELDS) {
+      if (field in patch) penPatch[field] = patch[field];
+    }
+    const fullPatch = { ...publicPatch, ...penPatch };
+    const hasPublicChange = Object.keys(publicPatch).length > 0;
+
+    const nextState = { ...player.state };
+    for (const [field, value] of Object.entries(fullPatch)) {
+      if (value === null) delete nextState[field];
+      else nextState[field] = value;
+    }
+    if (JSON.stringify(nextState).length > MAX_MESSAGE_LENGTH) return;
+    player.state = nextState;
+    if (hasPublicChange) this.saveAttachment(id, player);
+
+    if (previousPen !== nextState.pen) {
+      this.exchangeFullStates(id, player, previousPen);
       return;
     }
-    const semua = Object.keys(umum).length ? JSON.stringify({ u: id, p: umum }) : "", rumah = JSON.stringify({ u: id, p: { ...umum, ...laga } });
-    this.siar(id, x => this.serumah(aku, x) ? rumah : semua);
+    const lobbyMessage = hasPublicChange ? JSON.stringify({ player: id, patch: publicPatch }) : "";
+    const penMessage = JSON.stringify({ player: id, patch: fullPatch });
+    this.broadcast(id, (viewer) => (this.inSamePen(player, viewer) ? penMessage : lobbyMessage));
   }
 
-  pergi(id) { const x = this.orang.get(id); if (!x) return; clearTimeout(x.pulang); this.orang.delete(id); this.siar(id, () => ({ x: id })); }
-
-  /* Sambungan putus tanpa pamit: simpan kursinya sebentar, misalnya saat pemain pindah ke WhatsApp. */
-  putus(ws, kode) {
-    this.batalTunggu(ws);
-    const a = ws.deserializeAttachment(); if (!a) return;
-    const x = this.orang.get(a.id); if (!x || x.ws !== ws) return;
-    if (kode === PAMIT || kode === NAKAL || x.q.rm == null) return this.pergi(a.id);
-    x.ws = null; x.pulang = setTimeout(() => this.pergi(a.id), x.q.in ? TUNGGU_LAGA : TUNGGU_KANDANG);
+  /* Moving to another pen changes what both sides may see. */
+  exchangeFullStates(id, player, previousPen) {
+    this.broadcastFullState(id, player);
+    for (const [otherId, other] of this.players) {
+      if (otherId === id) continue;
+      if (other.state.pen !== player.state.pen && other.state.pen !== previousPen) continue;
+      this.send(player.ws, { player: otherId, state: this.visibleState(other, player) });
+    }
   }
-  async webSocketClose(ws, kode) { this.putus(ws, kode); try { ws.close(1000); } catch { /* sudah tutup */ } }
-  async webSocketError(ws) { this.putus(ws, 1006); }
 
-  sapuDiam(kini) {
-    for (const [id, x] of this.orang) {
-      if (!x.ws || !x.q.in) continue;
-      const t = this.ctx.getWebSocketAutoResponseTimestamp(x.ws);
-      if (kini - Math.max(x.kabar, t ? t.getTime() : 0) > DIAM) { const ws = x.ws; this.pergi(id); ws.serializeAttachment(null); try { ws.close(1001, "diam terlalu lama"); } catch { /* sudah tutup */ } }
+  removePlayer(id) {
+    const player = this.players.get(id);
+    if (!player) return;
+    clearTimeout(player.leaveTimer);
+    this.players.delete(id);
+    this.broadcast(id, () => ({ left: id }));
+  }
+
+  /* Dropped without saying goodbye: keep the seat for a while, for example while the player
+     switches to WhatsApp. */
+  handleDisconnect(ws, code) {
+    this.cancelIntroductionTimer(ws);
+    const attachment = ws.deserializeAttachment();
+    if (!attachment) return;
+    const { id } = attachment;
+    const player = this.players.get(id);
+    if (!player || player.ws !== ws) return;
+    if (code === CLOSE_LEAVING || code === CLOSE_MISBEHAVING || player.state.pen == null) {
+      return this.removePlayer(id);
+    }
+    player.ws = null;
+    player.leaveTimer = setTimeout(
+      () => this.removePlayer(id),
+      player.state.input ? MATCH_SEAT_TIMEOUT_MS : PEN_SEAT_TIMEOUT_MS,
+    );
+  }
+
+  async webSocketClose(ws, code) {
+    this.handleDisconnect(ws, code);
+    closeQuietly(ws, 1000);
+  }
+
+  async webSocketError(ws) {
+    this.handleDisconnect(ws, 1006);
+  }
+
+  removeSilentPlayers(now) {
+    for (const [id, player] of this.players) {
+      const { ws } = player;
+      if (!ws || !player.state.input) continue;
+      const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws);
+      const lastHeardAt = Math.max(player.lastHeardAt, lastPing ? lastPing.getTime() : 0);
+      if (now - lastHeardAt <= SILENCE_TIMEOUT_MS) continue;
+      this.removePlayer(id);
+      ws.serializeAttachment(null);
+      closeQuietly(ws, 1001, "silent for too long");
     }
   }
 }
 
 export default {
-  async fetch(req, env) {
-    const url = new URL(req.url);
-    if (url.pathname !== "/ws") return env.ASSETS.fetch(req);
-    if (req.headers.get("Upgrade") !== "websocket") return new Response("Butuh WebSocket", { status: 426 });
-    const asal = req.headers.get("Origin");          // halaman lain tidak boleh menumpang
-    if (asal && !asalCocok(asal, url.host)) return new Response("Asal tidak diizinkan", { status: 403 });
-    return env.LOBI.get(env.LOBI.idFromName("lobi"), { locationHint: "apac" }).fetch(req);
-  }
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname !== "/ws") return env.ASSETS.fetch(request);
+    if (request.headers.get("Upgrade") !== "websocket") {
+      return new Response("WebSocket required", { status: 426 });
+    }
+    const origin = request.headers.get("Origin"); // other sites may not use this server
+    if (origin && !originMatchesHost(origin, url.host)) {
+      return new Response("Origin not allowed", { status: 403 });
+    }
+    const lobbyId = env.LOBBY.idFromName("lobby");
+    return env.LOBBY.get(lobbyId, { locationHint: "apac" }).fetch(request);
+  },
 };
