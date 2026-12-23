@@ -69,8 +69,10 @@ cek("banjir pesan diputus", D.kode === 4002, D.kode);
 
 const u = new URL(ALAMAT);
 if (u.protocol === "http:") {
-  const status = await new Promise(r => { const q = http.request({ host: u.hostname, port: u.port, path: "/ws", headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": randomBytes(16).toString("base64"), Origin: "https://situs-lain.example" } }, s => r(s.statusCode)); q.on("upgrade", () => r(101)); q.on("error", () => r(0)); q.end(); });
-  cek("situs lain tidak bisa menumpang", status === 403, status);
+  for (const [nama, asal] of [["situs lain tidak bisa menumpang", "https://situs-lain.example"], ["asal \"null\" ditolak", "null"]]) {
+  const status = await new Promise(r => { const q = http.request({ host: u.hostname, port: u.port, path: "/ws", headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": randomBytes(16).toString("base64"), Origin: asal } }, s => r(s.statusCode)); q.on("upgrade", () => r(101)); q.on("error", () => r(0)); q.end(); });
+  cek(nama, status === 403, status);
+  }
 }
 for (const p of [...(existsSync(".venv/pyvenv.cfg") ? ["/.venv/pyvenv.cfg"] : []), "/server/index.js", "/package.json", "/wrangler.jsonc", "/uji/server.mjs"]) { const s = (await fetch(ALAMAT + p)).status; cek("tidak disajikan: " + p, s === 404, s); }
 console.log(gagal ? `\n${gagal} tes gagal` : "\nSemua tes lolos"); process.exit(gagal ? 1 : 0);

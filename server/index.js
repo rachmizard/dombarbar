@@ -25,6 +25,10 @@ async function idDari(kunci) {
   return [...new Uint8Array(b)].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
+function asalCocok(asal, host) {                     // "null" atau alamat rusak dianggap tidak cocok
+  try { return new URL(asal).host === host; } catch { return false; }
+}
+
 export class Lobi extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -123,7 +127,7 @@ export default {
     if (url.pathname !== "/ws") return env.ASSETS.fetch(req);
     if (req.headers.get("Upgrade") !== "websocket") return new Response("Butuh WebSocket", { status: 426 });
     const asal = req.headers.get("Origin");          // halaman lain tidak boleh menumpang
-    if (asal && new URL(asal).host !== url.host) return new Response("Asal tidak diizinkan", { status: 403 });
+    if (asal && !asalCocok(asal, url.host)) return new Response("Asal tidak diizinkan", { status: 403 });
     return env.LOBI.get(env.LOBI.idFromName("lobi"), { locationHint: "apac" }).fetch(req);
   }
 };
