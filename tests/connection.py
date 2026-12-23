@@ -198,6 +198,19 @@ def check_host_changing_ram(host, players):
     check("the host watches the match afterwards", view == ["match", -1], view)
 
 
+def check_spectating_host_lost(host, players):
+    """A host who only watches loses the connection for good: a player takes over."""
+    host.evaluate('''() => {
+      window.WebSocket = function () { return { readyState: 0, close() {} }; };
+      __game.net.room.disconnect();
+    }''')
+    players[0].wait_for_timeout(14000)
+    hosting = [page.evaluate("!!__game.net.hosted") for page in players]
+    screens = [page.evaluate(SCREEN) for page in players]
+    check("a lost spectating host is replaced", hosting.count(True) == 1, hosting)
+    check("the players are back in the pen", screens == ["pen", "pen"], screens)
+
+
 def check_replaced_tab(context):
     """The same session opened in another tab stops the old tab, which tells the player."""
     old_tab = open_phone(context, BASE_URL)
@@ -240,6 +253,7 @@ def main():
         check_opponent_leaving(host, guest)
         waiting_host, players = open_waiting_host_pen(context)
         check_host_changing_ram(waiting_host, players)
+        check_spectating_host_lost(waiting_host, players)
         check_replaced_tab(context)
         check_static_hosting(context)
         browser.close()

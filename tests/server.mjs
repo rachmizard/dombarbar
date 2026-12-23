@@ -160,6 +160,21 @@ guest.ws.close(4000);
 await sleep(200);
 check("leaving: gone from the lobby right away", sawLeave(outsider, guest.id), outsider.received);
 
+const spectatingHost = await connectClient();
+const spectatedPlayer = await connectClient();
+spectatingHost.patch({ pen: penName, hostSince: 1, penState: { matchNo: 1, active: true } });
+spectatedPlayer.patch({ pen: penName, input: { attackCount: 0 } });
+await sleep(150);
+spectatedPlayer.received = [];
+spectatingHost.ws.close(3001);
+await sleep(5600);
+check(
+  "a spectating host who drops during a match is gone after 5 seconds",
+  sawLeave(spectatedPlayer, spectatingHost.id),
+  spectatedPlayer.received,
+);
+spectatedPlayer.ws.close(4000);
+
 // Hibernation
 const idleHost = await connectClient();
 idleHost.patch({ name: "E", pen: penName, joinedAt: 5, hostSince: 5, penState: { matchNo: 7 } });

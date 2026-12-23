@@ -1,6 +1,7 @@
 /* Dombarbar: online server.
    It only relays each player's state to the other players. Matches are still computed by the
    host's phone (see game.js), so the server does not need to know the rules of the game.
+   It only looks at whether a player is in a running match, to decide how long to keep a seat.
 
    From a client:  {key}                     introduction, must come first
                    {patch: {...}}            change my state; a null value removes the field
@@ -38,6 +39,11 @@ function pickFields(state, fields) {
     if (state[field] != null) picked[field] = state[field];
   }
   return picked;
+}
+
+/* A match needs its players, who send input, and its host, who may only be watching. */
+function isInMatch({ input, penState }) {
+  return input != null || (penState != null && penState.active === true);
 }
 
 function closeQuietly(ws, code, reason) {
@@ -308,7 +314,7 @@ export class Lobby extends DurableObject {
     player.ws = null;
     player.leaveTimer = setTimeout(
       () => this.removePlayer(id),
-      player.state.input ? MATCH_SEAT_TIMEOUT_MS : PEN_SEAT_TIMEOUT_MS,
+      isInMatch(player.state) ? MATCH_SEAT_TIMEOUT_MS : PEN_SEAT_TIMEOUT_MS,
     );
   }
 
@@ -324,7 +330,7 @@ export class Lobby extends DurableObject {
   removeSilentPlayers(now) {
     for (const [id, player] of this.players) {
       const { ws } = player;
-      if (!ws || !player.state.input) continue;
+      if (!ws || !isInMatch(player.state)) continue;
       const lastPing = this.ctx.getWebSocketAutoResponseTimestamp(ws);
       const lastHeardAt = Math.max(player.lastHeardAt, lastPing ? lastPing.getTime() : 0);
       if (now - lastHeardAt <= SILENCE_TIMEOUT_MS) continue;
