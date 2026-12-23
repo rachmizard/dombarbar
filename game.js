@@ -377,7 +377,7 @@
      menjadi tuan rumah: ia menghitung laga dan membagikan hasilnya 20 kali per detik.
      HP lain menebak ke depan memakai aturan yang sama supaya tombol terasa langsung.
      Net.room berasal dari Claude, atau dari server sendiri lewat sambungan.js (Net.web). */
-  const Net = { room: null, st: "cari", me: "", peers: [], ada: new Map(), rm: null, j: 0, hs: null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kirimSt: 0, kunci: "", mulai: Date.now(), kabar: "", web: false, putus: false, tuju: null, kunciSt: null };
+  const Net = { room: null, st: "cari", me: "", peers: [], ada: new Map(), rm: null, j: 0, hs: null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kirimSt: 0, kunci: "", mulai: Date.now(), kabar: "", web: false, putus: false, tuju: null, kunciSt: null, alasan: "" };
   const kirim = p => { if (Net.room) Net.room.presence(p).catch(() => { }); };
   const KANDANG = ["Mawar", "Melati", "Kenanga", "Cempaka", "Dahlia", "Anggrek", "Kamboja", "Flamboyan", "Teratai", "Bougenvil"];
 
@@ -400,7 +400,7 @@
     if (!c && window.Sambungan && /^https?:$/.test(location.protocol)) { Net.web = true; room = await Sambungan.buka(location.origin.replace(/^http/, "ws") + "/ws"); }
     if (!room) { Net.st = "tidak"; netLayar(); return; }
     Net.room = room;
-    const putus = () => { Net.st = "tidak"; netLayar(); if (Net.rm) { Net.kabar = "Sambungan terputus."; if (G.mode === "online") keluarRuang(); } };
+    const putus = alasan => { Net.st = "tidak"; Net.alasan = alasan || ""; netLayar(); if (Net.rm) { Net.kabar = "Sambungan terputus."; if (G.mode === "online") keluarRuang(); } };
     room.onPeers(ch => { if (Net.st === "cari") Net.st = "ok"; netPeers(ch.peers); }, putus);
     kirimDiri();
   }
@@ -414,8 +414,8 @@
     const luar = [...Net.ada.values()].filter(o => o.id !== Net.me && !o.rm && o.src.presence.n).length;
     const kabar = Net.kabar ? Net.kabar + " " : "";
     $("netInfo").textContent = kabar + (siap ? (R.size ? "Pilih kandang yang sudah buka, atau buka sendiri." : luar ? `${luar} teman sedang membuka halaman ini. Buka kandang, lalu minta mereka masuk.` : "Belum ada kandang yang buka. Buka kandang, lalu ajak teman masuk dari HP mereka.")
-      : Net.putus ? "Sambungan putus. Mencoba lagi…" : Net.st === "tidak" ? Net.web || !window.claude ? "Server online tidak ditemukan di alamat ini. Main berdua di satu HP tetap bisa." : "Online tidak tersambung di sini. Masuk dulu ke akun Claude. Lalu minta pemilik halaman mengundang akunmu dengan akses lebih dari sekadar melihat. Main berdua di satu HP tetap bisa."
-        : lama ? "Masih menyambungkan. Pastikan sinyal bagus" + (Net.web ? "." : " dan kamu sudah masuk ke akun Claude.") : "Menyambungkan…");
+      : Net.st === "tidak" ? Net.alasan === "ganti" ? "Game ini dibuka di tab lain. Lanjutkan di tab itu, atau muat ulang halaman ini." : Net.web || !window.claude ? "Server online tidak ditemukan di alamat ini. Main berdua di satu HP tetap bisa." : "Online tidak tersambung di sini. Masuk dulu ke akun Claude. Lalu minta pemilik halaman mengundang akunmu dengan akses lebih dari sekadar melihat. Main berdua di satu HP tetap bisa."
+        : Net.putus ? "Sambungan putus. Mencoba lagi…" : lama ? "Masih menyambungkan. Pastikan sinyal bagus" + (Net.web ? "." : " dan kamu sudah masuk ke akun Claude.") : "Menyambungkan…");
     $("bBuat").disabled = !siap;
     const kunci = JSON.stringify([...R].map(([n, L]) => [n, L.map(o => [o.nama, o.look])]));
     if (kunci === Net.kunci) return; Net.kunci = kunci;

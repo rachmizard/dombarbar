@@ -54,11 +54,11 @@
       s.onclose = e => {
         if (s !== ws) return;
         if (siap) putusSejak = Date.now(); siap = false; ws = null;
-        if (e.code === GANTI) { selesai = true; gagal(); } else nanti();
+        if (e.code === GANTI) gagal("ganti"); else nanti();
       };
     }
     function nanti() { coba++; if (!pernah && coba > 4) return gagal(); ulang = setTimeout(sambung, Math.min(8000, 400 * 2 ** (coba - 1))); }
-    function gagal() { selesai = true; akuPeer = null; lain.clear(); pendengar.splice(0).forEach(f => f.gagal && f.gagal()); if (belum) { belum(null); belum = null; } }
+    function gagal(alasan) { selesai = true; akuPeer = null; lain.clear(); pendengar.splice(0).forEach(f => f.gagal && f.gagal(alasan)); if (belum) { belum(null); belum = null; } }
 
     setInterval(() => {
       if (siap) { tulis("ping"); if (Date.now() - kabar > BATAS && ws) { const s = ws; ws = null; siap = false; putusSejak = Date.now(); try { s.close(); } catch (e) { } nanti(); } }

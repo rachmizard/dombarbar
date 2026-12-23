@@ -30,6 +30,10 @@ with sync_playwright() as p:
     A.evaluate('window.__t0=performance.now(),window.__kirim=0'); B.evaluate('window.__kirim=0'); A.wait_for_timeout(10000)
     print('pesan per detik: tuan rumah',A.evaluate('__kirim')/10,'tamu',B.evaluate('__kirim')/10)
     B.close(); A.wait_for_timeout(6500); cek('lawan pergi: kembali ke kandang',A.evaluate('__ad.G.layar')=='ruang',A.evaluate('__ad.G.layar'))
+    # sesi yang sama dibuka di tab lain: tab lama berhenti dan memberi tahu
+    E=hp(ALAMAT); E.click('#bOnline'); E.fill('#nama','E'); E.click('#bLanjut'); E.wait_for_timeout(400); k=E.evaluate("sessionStorage.getItem('db-kunci')")
+    F=c.new_page(); F.add_init_script(f"sessionStorage.setItem('db-kunci','{k}')"); F.goto(ALAMAT); F.wait_for_timeout(1200); E.bring_to_front(); E.wait_for_timeout(500)
+    cek('dibuka di tab lain: tab lama memberi tahu','tab lain' in E.inner_text('#netInfo'),E.inner_text('#netInfo'))
     # hosting statis tanpa server, misalnya GitHub Pages
     class Q(SimpleHTTPRequestHandler):
         def log_message(s,*a): pass
