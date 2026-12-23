@@ -807,7 +807,11 @@
     }
   }
   function tick() {
-    if (!game.match) return;
+    if (!game.match) {
+      // a waiting host who is changing rams still runs the match of the others
+      if (net.hosted && net.hosted.active) stepHostedMatch();
+      return;
+    }
     game.tick++;
     if (game.mode === "online") stepOnline();
     else stepLocal();
@@ -1550,7 +1554,7 @@
     };
   }
   function finishHostedMatch(hosted, findMember) {
-    const { winner, wins } = game.match;
+    const { winner, wins } = hosted.match;
     const winnerId = hosted.players[winner];
     const loserId = hosted.players[1 - winner];
     hosted.active = false;
@@ -1588,7 +1592,7 @@
         hosted.active = false;
         hosted.lastResult = null;
         hosted.notice = "Lawan keluar dari kandang.";
-      } else if (game.match && game.match.phase === "over" && game.match.phaseTick > 110) {
+      } else if (hosted.match.phase === "over" && hosted.match.phaseTick > 110) {
         finishHostedMatch(hosted, findMember);
       }
     } else if (hosted.queue.length >= 2 && hosted.queue.slice(0, 2).every(isReady)) {
@@ -1631,7 +1635,7 @@
     }
     if (typeof packet.tick === "number" && packet.tick !== hosted.lastInputTicks[i]) {
       hosted.lastInputTicks[i] = packet.tick;
-      const offset = game.match.tick - packet.tick;
+      const offset = hosted.match.tick - packet.tick;
       const smoothed = hosted.offsets[i];
       const isJump = smoothed == null || Math.abs(smoothed - offset) > 30;
       hosted.offsets[i] = isJump ? offset : smoothed * 0.8 + offset * 0.2;
@@ -1720,6 +1724,10 @@
     const inputs = [0, 1].map((i) => (i === net.role ? ownInput : remoteInput(state, i)));
     Sim.step(game.match, inputs, true);
   }
+  function stepHostedMatch() {
+    const { match, players } = net.hosted;
+    Sim.step(match, [hostInputFrom(players[0], 0), hostInputFrom(players[1], 1)]);
+  }
   function stepOnline() {
     const state = net.penState;
     if (!state || !state.active) return;
@@ -1729,8 +1737,7 @@
     }
     const snapshotAge = game.tick - net.lastSnapshotTick;
     if (net.hosted) {
-      const { players } = net.hosted;
-      Sim.step(game.match, [hostInputFrom(players[0], 0), hostInputFrom(players[1], 1)]);
+      stepHostedMatch();
       processEvents();
     } else if (snapshotAge < 90) {
       predictStep(state, game.tick);

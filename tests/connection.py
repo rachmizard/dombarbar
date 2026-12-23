@@ -161,6 +161,43 @@ def check_opponent_leaving(host, guest):
     check("the opponent leaves: back to the pen", screen == "pen", screen)
 
 
+def open_waiting_host_pen(context):
+    """A host who waits in the queue while the other two are up next."""
+    host = open_phone(context, BASE_URL)
+    go_online(host, "Host")
+    host.click("#create-pen-button")
+    host.wait_for_timeout(400)
+    host.click("#invite-button")
+    link = host.evaluate("navigator.clipboard.readText()")
+    players = []
+    for name in ("B", "C"):
+        page = open_phone(context, link)
+        page.click("#select-confirm-button")
+        page.wait_for_timeout(500)
+        players.append(page)
+    host.evaluate("(({ queue }) => queue.push(queue.shift()))(__game.net.hosted)")
+    host.wait_for_timeout(400)
+    return host, players
+
+
+def check_host_changing_ram(host, players):
+    """The host keeps running the match of others while choosing another ram."""
+    host.click("#change-ram-button")
+    for page in players:
+        page.click("#ready-button")
+    host.wait_for_timeout(1500)
+    ticks = [page.evaluate("__game.net.penState?.match?.tick") for page in players]
+    host.wait_for_timeout(1500)
+    later_ticks = [page.evaluate("__game.net.penState?.match?.tick") for page in players]
+    advanced = all((later or 0) - (tick or 0) > 45 for tick, later in zip(ticks, later_ticks))
+    check("the match runs while the waiting host changes ram", advanced, [ticks, later_ticks])
+    check("the host is not interrupted", host.evaluate(SCREEN) == "select", host.evaluate(SCREEN))
+    host.click("#select-confirm-button")
+    host.wait_for_timeout(500)
+    view = host.evaluate("[__game.game.screen, __game.net.role]")
+    check("the host watches the match afterwards", view == ["match", -1], view)
+
+
 def check_replaced_tab(context):
     """The same session opened in another tab stops the old tab, which tells the player."""
     old_tab = open_phone(context, BASE_URL)
@@ -201,6 +238,8 @@ def main():
         check_short_disconnects(host, guest)
         measure_message_rate(host, guest)
         check_opponent_leaving(host, guest)
+        waiting_host, players = open_waiting_host_pen(context)
+        check_host_changing_ram(waiting_host, players)
         check_replaced_tab(context)
         check_static_hosting(context)
         browser.close()
