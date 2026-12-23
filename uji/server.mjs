@@ -74,5 +74,12 @@ if (u.protocol === "http:") {
   cek(nama, status === 403, status);
   }
 }
+const buka = () => new Promise(r => { const ws = new WebSocket(WS); ws.onopen = () => r(ws); ws.onerror = () => r(null); });
+const bisu = (await Promise.all(Array.from({ length: 60 }, buka))).filter(Boolean);
+cek("satu IP tidak bisa memenuhi lobi", bisu.length > 0 && bisu.length <= 40, bisu.length);
+await tidur(6500);
+cek("sambungan tanpa perkenalan ditutup", bisu.every(ws => ws.readyState !== WebSocket.OPEN), bisu.map(ws => ws.readyState));
+const G = await hp(); cek("pemain baru bisa masuk lagi", !!G.id, G.kode); G.ws.close(4000);
+
 for (const p of [...(existsSync(".venv/pyvenv.cfg") ? ["/.venv/pyvenv.cfg"] : []), "/server/index.js", "/package.json", "/wrangler.jsonc", "/uji/server.mjs"]) { const s = (await fetch(ALAMAT + p)).status; cek("tidak disajikan: " + p, s === 404, s); }
 console.log(gagal ? `\n${gagal} tes gagal` : "\nSemua tes lolos"); process.exit(gagal ? 1 : 0);

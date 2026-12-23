@@ -14,6 +14,8 @@ import { DurableObject } from "cloudflare:workers";
 const UMUM = ["n", "l", "rm", "j", "hs", "rd"];      // terlihat semua orang di lobi
 const LAGA = ["in", "st"];                           // hanya untuk teman sekandang
 const MAKS_PESAN = 4096, MAKS_PEMAIN = 200, MAKS_PER_DETIK = 60;
+const MAKS_PER_IP = 40;                              // longgar, karena satu operator seluler bisa berbagi satu IP
+const TUNGGU_KENALAN = 5_000;                        // sambungan yang tidak memperkenalkan diri ditutup
 const DIAM = 15_000;                                 // HP yang laga tapi diam selama ini dianggap putus
 const TUNGGU_LAGA = 5_000, TUNGGU_KANDANG = 90_000;  // lama kursi disimpan setelah sambungan putus
 const PAMIT = 4000, GANTI = 4001, NAKAL = 4002;     // kode tutup sambungan
@@ -25,6 +27,14 @@ async function idDari(kunci) {
   return [...new Uint8Array(b)].slice(0, 8).map(x => x.toString(16).padStart(2, "0")).join("");
 }
 
+/* Satu jaringan IPv6 punya banyak alamat, jadi yang dihitung adalah /64-nya. */
+function jaringan(ip) {
+  if (!ip || !ip.includes(":")) return ip || "";
+  const [depan, belakang] = ip.split("::"), a = depan ? depan.split(":") : [], b = belakang ? belakang.split(":") : [];
+  if (belakang !== undefined) while (a.length + b.length < 8) a.push("0");
+  return [...a, ...b].slice(0, 4).map(x => parseInt(x, 16).toString(16)).join(":");
+}
+
 function asalCocok(asal, host) {                     // "null" atau alamat rusak dianggap tidak cocok
   try { return new URL(asal).host === host; } catch { return false; }
 }
@@ -34,20 +44,31 @@ export class Lobi extends DurableObject {
     super(ctx, env);
     this.orang = new Map();                          // id -> {ws, q: keadaan, jatah, isi, pulang}
     this.sapu = 0;
+    this.belumKenal = new Map();                     // ws -> penghitung waktu perkenalan
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     // Setelah objek ini tidur dan bangun lagi, keadaan laga hilang: minta semua HP mengirim ulang.
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (a && a.id) { this.orang.set(a.id, { ws, q: a.q || {}, jatah: MAKS_PER_DETIK * 2, isi: Date.now(), kabar: Date.now() }); this.kirim(ws, { m: 1 }); }
+      else this.tungguKenalan(ws);
     }
   }
 
-  async fetch() {
-    if (this.ctx.getWebSockets().length >= MAKS_PEMAIN) return new Response("Lobi penuh", { status: 503 });
+  async fetch(req) {
+    const ip = jaringan(req.headers.get("CF-Connecting-IP")), terbuka = tag => this.ctx.getWebSockets(tag).filter(ws => ws.readyState === WebSocket.OPEN).length;
+    if (terbuka() >= MAKS_PEMAIN) return new Response("Lobi penuh", { status: 503 });
+    if (ip && terbuka(ip) >= MAKS_PER_IP) return new Response("Terlalu banyak sambungan", { status: 429 });
     const [luar, dalam] = Object.values(new WebSocketPair());
-    this.ctx.acceptWebSocket(dalam);
+    this.ctx.acceptWebSocket(dalam, ip ? [ip] : []);
+    this.tungguKenalan(dalam);
     return new Response(null, { status: 101, webSocket: luar });
   }
+
+  tungguKenalan(ws) {
+    this.belumKenal.set(ws, setTimeout(() => { this.belumKenal.delete(ws); try { ws.close(NAKAL, "tidak memperkenalkan diri"); } catch { /* sudah tutup */ } }, TUNGGU_KENALAN));
+  }
+  // Penghitung yang masih jalan mencegah server tidur, jadi dibatalkan begitu tidak perlu.
+  batalTunggu(ws) { clearTimeout(this.belumKenal.get(ws)); this.belumKenal.delete(ws); }
 
   kirim(ws, o) { try { ws.send(typeof o === "string" ? o : JSON.stringify(o)); } catch { /* sudah tutup */ } }
 
@@ -69,6 +90,7 @@ export class Lobi extends DurableObject {
 
   async kenalan(ws, o) {
     if (typeof o.k !== "string" || !/^[a-f0-9]{32}$/.test(o.k)) return ws.close(NAKAL, "kunci salah");
+    this.batalTunggu(ws);
     const id = await idDari(o.k), lama = this.orang.get(id), kini = Date.now();
     if (lama) { clearTimeout(lama.pulang); if (lama.ws && lama.ws !== ws) { lama.ws.serializeAttachment(null); try { lama.ws.close(GANTI, "dibuka di tempat lain"); } catch { /* sudah tutup */ } } }
     const aku = { ws, q: lama ? lama.q : {}, jatah: MAKS_PER_DETIK * 2, isi: kini, kabar: kini };
@@ -104,6 +126,7 @@ export class Lobi extends DurableObject {
 
   /* Sambungan putus tanpa pamit: simpan kursinya sebentar, misalnya saat pemain pindah ke WhatsApp. */
   putus(ws, kode) {
+    this.batalTunggu(ws);
     const a = ws.deserializeAttachment(); if (!a) return;
     const x = this.orang.get(a.id); if (!x || x.ws !== ws) return;
     if (kode === PAMIT || kode === NAKAL || x.q.rm == null) return this.pergi(a.id);
