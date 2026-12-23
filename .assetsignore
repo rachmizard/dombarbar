@@ -6,6 +6,9 @@
 .dev.vars
 .env
 node_modules
+.venv
+__pycache__
+.DS_Store
 server
 uji
 package.json

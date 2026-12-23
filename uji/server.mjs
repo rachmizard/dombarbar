@@ -1,6 +1,7 @@
 // Tes server online. Jalankan `npm run dev` dulu di terminal lain, lalu `node uji/server.mjs [alamat]`.
 import http from "node:http";
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 
 const ALAMAT = process.argv[2] || "http://127.0.0.1:8787", WS = ALAMAT.replace(/^http/, "ws") + "/ws";
 const tidur = ms => new Promise(r => setTimeout(r, ms));
@@ -71,5 +72,5 @@ if (u.protocol === "http:") {
   const status = await new Promise(r => { const q = http.request({ host: u.hostname, port: u.port, path: "/ws", headers: { Connection: "Upgrade", Upgrade: "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": randomBytes(16).toString("base64"), Origin: "https://situs-lain.example" } }, s => r(s.statusCode)); q.on("upgrade", () => r(101)); q.on("error", () => r(0)); q.end(); });
   cek("situs lain tidak bisa menumpang", status === 403, status);
 }
-for (const p of ["/server/index.js", "/package.json", "/wrangler.jsonc", "/uji/server.mjs"]) { const s = (await fetch(ALAMAT + p)).status; cek("tidak disajikan: " + p, s === 404, s); }
+for (const p of [...(existsSync(".venv/pyvenv.cfg") ? ["/.venv/pyvenv.cfg"] : []), "/server/index.js", "/package.json", "/wrangler.jsonc", "/uji/server.mjs"]) { const s = (await fetch(ALAMAT + p)).status; cek("tidak disajikan: " + p, s === 404, s); }
 console.log(gagal ? `\n${gagal} tes gagal` : "\nSemua tes lolos"); process.exit(gagal ? 1 : 0);

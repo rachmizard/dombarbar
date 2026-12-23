@@ -1,6 +1,7 @@
 uji/hasil/
 __pycache__/
 node_modules/
+.venv/
 .wrangler/
 .dev.vars
 .DS_Store
