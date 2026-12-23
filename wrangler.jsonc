@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dombarbar",
+  "main": "server/index.js",
+  "compatibility_date": "2026-12-01",
+  // Berkas game disajikan dari folder utama. Yang tidak perlu ikut ada di .assetsignore.
+  "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": ["/ws"] },
+  "durable_objects": { "bindings": [{ "name": "LOBI", "class_name": "Lobi" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobi"] }]
+}

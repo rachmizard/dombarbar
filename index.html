@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <title>Dombarbar</title>
 <meta name="claude:search" content="Dombarbar is a two-player ram-butting fighting game in Indonesian. Players pick and dress up one of six rams, hold a button to charge power, release to headbutt, block, and use a special skill to empty the rival's health bar. Play online from separate phones in a shared pen, side by side on one phone, or against the computer. Bright cartoon village arena with crowd, bunting and a volcano; an arcade versus fighter like Street Fighter with sheep.">
+<meta name="description" content="Game adu seruduk 1 lawan 1. Pilih domba, kumpulkan power, seruduk temanmu.">
+<meta property="og:title" content="Dombarbar">
+<meta property="og:description" content="Game adu seruduk 1 lawan 1. Pilih domba, kumpulkan power, seruduk temanmu.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <style>
 @font-face{font-family:"Rammetto One";src:url(judul.woff2) format("woff2");font-display:swap}
@@ -104,7 +107,7 @@ button:focus-visible,input:focus-visible{outline:4px solid var(--biru);outline-o
 .kartu canvas{flex:none;width:62px;height:52px}.kartu div{flex:1;line-height:1.2}.kartu b{display:block;font-weight:800;font-size:17px;overflow-wrap:anywhere}
 .kartu em{font-style:normal;font-weight:800;border-radius:10px;padding:3px 10px;background:var(--kain);border:2px solid var(--ink);font-size:14px;white-space:nowrap}
 .kartu em.ya{background:#167d42;color:#fff}
-#netInfo,#ruangInfo{font-size:16px}
+#netInfo,#ruangInfo{font-size:16px;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
 claude-share{display:block}claude-share .tbl{width:100%}
 </style>
 <section id="online" class="panel" hidden>
@@ -120,7 +123,7 @@ claude-share{display:block}claude-share .tbl{width:100%}
   <p id="ruangInfo" role="status"></p>
   <div id="antre" class="daftar"></div>
   <button class="tbl merah" id="bSiap">Siap adu</button>
-  <div class="baris"><button class="tbl" id="bGanti">Ganti domba</button></div>
+  <div class="baris"><button class="tbl" id="bGanti">Ganti domba</button><button class="tbl" id="bUndang" hidden>Undang teman</button></div>
   <claude-share hidden><button class="tbl">Undang teman</button></claude-share>
 </section>
 
@@ -192,6 +195,7 @@ claude-share{display:block}claude-share .tbl{width:100%}
 <script src="sim.js"></script>
 <script src="ram.js"></script>
 <script src="suara.js"></script>
+<script src="sambungan.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

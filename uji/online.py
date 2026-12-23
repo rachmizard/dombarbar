@@ -1,11 +1,14 @@
 # dua (atau tiga) "HP" dengan ruang tiruan; jeda jaringan disimulasikan
-# Jalankan: python3 uji/online.py [jeda_ms]. Gambar layar masuk ke uji/hasil/.
+# Jalankan: python3 uji/online.py [jeda_ms]                      jaringan tiruan
+#           python3 uji/online.py http://127.0.0.1:8787          server sungguhan (npm run dev)
+# Gambar layar masuk ke uji/hasil/.
 import pathlib,threading,time,sys
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from functools import partial
 from playwright.sync_api import sync_playwright
 AKAR=pathlib.Path(__file__).resolve().parent.parent; HASIL=AKAR/'uji'/'hasil'; HASIL.mkdir(exist_ok=True)
-LAG=int(sys.argv[1]) if len(sys.argv)>1 else 90
+ARG=sys.argv[1] if len(sys.argv)>1 else '90'; SERVER=ARG.rstrip('/') if ARG.startswith('http') else None; LAG=0 if SERVER else int(ARG)
+ALAMAT=(SERVER or 'http://127.0.0.1:8123')+'/index.html'
 class Q(SimpleHTTPRequestHandler):
     def log_message(s,*a): pass
 srv=ThreadingHTTPServer(('127.0.0.1',8123),partial(Q,directory=str(AKAR))); threading.Thread(target=srv.serve_forever,daemon=True).start()
@@ -20,9 +23,9 @@ addEventListener('pagehide',()=>bc.postMessage({bye:me}));
 const room={presence(p){for(const k in p)p[k]===null?delete mine[k]:mine[k]=p[k];mine=JSON.parse(JSON.stringify(mine));P.set(me,mk(me,JSON.parse(JSON.stringify(mine))));dirty=true;fire();return Promise.resolve()},onPeers(f){cbs.push(f);fire();return()=>{}}};
 window.claude={use:async n=>n==='room'?room:null}})()'''%LAG
 with sync_playwright() as p:
-    b=p.chromium.launch(); c=b.new_context(viewport={'width':390,'height':720}); c.add_init_script(MOCK)
+    b=p.chromium.launch(); c=b.new_context(viewport={'width':390,'height':720}); SERVER or c.add_init_script(MOCK)
     def hp(n,ram):
-        q=c.new_page(); q.on('pageerror',lambda e:print('ERR',n,e.stack)); q.goto('http://127.0.0.1:8123/index.html'); q.wait_for_timeout(600)
+        q=c.new_page(); q.on('pageerror',lambda e:print('ERR',n,e.stack)); q.goto(ALAMAT); q.wait_for_timeout(600)
         q.click('#bOnline'); q.click(f'#rams [data-r="{ram}"]'); q.fill('#nama',n); q.wait_for_timeout(100); return q
     A=hp('Asep',0); A.click('#bLanjut'); A.wait_for_timeout(300); A.click('#bBuat'); A.wait_for_timeout(500); A.screenshot(path=str(HASIL/'n1.png'))
     B=hp('Neng',3); B.click('#bLanjut'); B.wait_for_timeout(700); B.screenshot(path=str(HASIL/'n2.png')); B.click('#kandang button'); B.wait_for_timeout(500)
@@ -43,7 +46,7 @@ with sync_playwright() as p:
     print('durasi',round(time.time()-t),'contoh beda hp',beda[:12],'rata tk',sum(x[1] for x in beda)/max(1,len(beda)),'beda hp rata',sum(x[0] for x in beda)/max(1,len(beda)))
     A.wait_for_timeout(700)
     print([q.evaluate('[__ad.G.layar,document.getElementById("ruangInfo").textContent,[...document.querySelectorAll("#antre .kartu")].map(e=>e.textContent)]') for q in (A,B,C)])
-    print('paket terbesar',[q.evaluate('__max') for q in (A,B,C)],'offset',A.evaluate('__ad.Net.R&&__ad.Net.R.of'))
+    print('paket terbesar',[q.evaluate('window.__max') for q in (A,B,C)],'offset',A.evaluate('__ad.Net.R&&__ad.Net.R.of'))
     A.screenshot(path=str(HASIL/'n7.png'))
     # tuan rumah pergi
     A.close(); B.bring_to_front(); B.wait_for_timeout(8500)

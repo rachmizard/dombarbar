@@ -375,8 +375,9 @@
   /* ---------- main online ----------
      Tiap HP hanya mengirim keadaannya sendiri (presence). Satu orang di kandang
      menjadi tuan rumah: ia menghitung laga dan membagikan hasilnya 20 kali per detik.
-     HP lain menebak ke depan memakai aturan yang sama supaya tombol terasa langsung. */
-  const Net = { room: null, st: "cari", me: "", peers: [], ada: new Map(), rm: null, j: 0, hs: null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kirimSt: 0, kunci: "", mulai: Date.now(), kabar: "" };
+     HP lain menebak ke depan memakai aturan yang sama supaya tombol terasa langsung.
+     Net.room berasal dari Claude, atau dari server sendiri lewat sambungan.js (Net.web). */
+  const Net = { room: null, st: "cari", me: "", peers: [], ada: new Map(), rm: null, j: 0, hs: null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kirimSt: 0, kunci: "", mulai: Date.now(), kabar: "", web: false, putus: false, tuju: null, kunciSt: null };
   const kirim = p => { if (Net.room) Net.room.presence(p).catch(() => { }); };
   const KANDANG = ["Mawar", "Melati", "Kenanga", "Cempaka", "Dahlia", "Anggrek", "Kamboja", "Flamboyan", "Teratai", "Bougenvil"];
 
@@ -394,8 +395,9 @@
     if (G.layar === "online") netLayar();
   }
   async function netMulai() {
-    const c = window.claude; if (!c || !c.use) { Net.st = "tidak"; netLayar(); return; }
-    let room = null; try { room = await c.use("room"); } catch (e) { }
+    const c = window.claude; let room = null;
+    if (c && c.use) try { room = await c.use("room"); } catch (e) { }
+    if (!c && window.Sambungan && /^https?:$/.test(location.protocol)) { Net.web = true; room = await Sambungan.buka(location.origin.replace(/^http/, "ws") + "/ws"); }
     if (!room) { Net.st = "tidak"; netLayar(); return; }
     Net.room = room;
     const putus = () => { Net.st = "tidak"; netLayar(); if (Net.rm) { Net.kabar = "Sambungan terputus."; if (G.mode === "online") keluarRuang(); } };
@@ -405,13 +407,15 @@
 
   function netLayar() {
     if (G.layar !== "online") return;
-    const siap = Net.st === "ok", R = new Map(), lama = Date.now() - Net.mulai > 9000;
+    const siap = Net.st === "ok" && !Net.putus;
+    if (Net.tuju && siap) { const t = Net.tuju; Net.tuju = null; try { history.replaceState(null, "", location.pathname); } catch (e) { } return masukRuang(t, false); }
+    const R = new Map(), lama = Date.now() - Net.mulai > 9000;
     if (siap) for (const o of Net.ada.values()) if (o.rm) { if (!R.has(o.rm)) R.set(o.rm, []); R.get(o.rm).push(o); }
     const luar = [...Net.ada.values()].filter(o => o.id !== Net.me && !o.rm && o.src.presence.n).length;
     const kabar = Net.kabar ? Net.kabar + " " : "";
     $("netInfo").textContent = kabar + (siap ? (R.size ? "Pilih kandang yang sudah buka, atau buka sendiri." : luar ? `${luar} teman sedang membuka halaman ini. Buka kandang, lalu minta mereka masuk.` : "Belum ada kandang yang buka. Buka kandang, lalu ajak teman masuk dari HP mereka.")
-      : Net.st === "tidak" ? "Online tidak tersambung di sini. Masuk dulu ke akun Claude. Lalu minta pemilik halaman mengundang akunmu dengan akses lebih dari sekadar melihat. Main berdua di satu HP tetap bisa."
-        : lama ? "Masih menyambungkan. Pastikan kamu sudah masuk ke akun Claude dan sinyal bagus." : "Menyambungkan…");
+      : Net.putus ? "Sambungan putus. Mencoba lagi…" : Net.st === "tidak" ? Net.web || !window.claude ? "Server online tidak ditemukan di alamat ini. Main berdua di satu HP tetap bisa." : "Online tidak tersambung di sini. Masuk dulu ke akun Claude. Lalu minta pemilik halaman mengundang akunmu dengan akses lebih dari sekadar melihat. Main berdua di satu HP tetap bisa."
+        : lama ? "Masih menyambungkan. Pastikan sinyal bagus" + (Net.web ? "." : " dan kamu sudah masuk ke akun Claude.") : "Menyambungkan…");
     $("bBuat").disabled = !siap;
     const kunci = JSON.stringify([...R].map(([n, L]) => [n, L.map(o => [o.nama, o.look])]));
     if (kunci === Net.kunci) return; Net.kunci = kunci;
@@ -423,7 +427,7 @@
     }));
   }
   function masukRuang(n, buat) {
-    Object.assign(Net, { rm: n, j: Date.now(), hs: buat ? Date.now() : null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kabar: "" });
+    Object.assign(Net, { rm: n, j: Date.now(), hs: buat ? Date.now() : null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kabar: "", info: "", kunciSt: null });
     kirimDiri(); kirim({ rm: n, j: Net.j, hs: Net.hs, rd: 0, st: null, in: null });
     G.mode = "online"; G.S = null; G.kunciRuang = ""; G.pajang = [Aku.look]; buka("ruang");
   }
@@ -435,6 +439,20 @@
   ketuk("bKeluarRuang", keluarRuang);
   ketuk("bGanti", () => { Net.rd = 0; kirim({ rd: 0 }); bukaPilih("ruang"); });
   ketuk("bSiap", () => { const st = Net.st0; if (!st) return; Net.rd = Net.rd === st.m + 1 ? 0 : st.m + 1; kirim({ rd: Net.rd }); G.kunciRuang = ""; });
+
+  /* Link undangan, hanya untuk versi di luar Claude: alamat#mawar-27 langsung menuju kandang Mawar 27. */
+  function bacaLink() {
+    const q = /^#([a-z]{3,12})-(\d{2})$/.exec(location.hash.toLowerCase());
+    if (window.claude || !q || G.layar === "laga" || Net.rm) return;
+    Net.tuju = q[1][0].toUpperCase() + q[1].slice(1) + " " + q[2]; bukaPilih("online");
+  }
+  addEventListener("hashchange", bacaLink);
+  ketuk("bUndang", async b => {
+    const url = location.origin + location.pathname + "#" + Net.rm.toLowerCase().replace(" ", "-");
+    if (navigator.share && matchMedia("(pointer:coarse)").matches) try { return await navigator.share({ title: "Dombarbar", text: "Ayo adu domba! Aku di kandang " + Net.rm + ".", url }); } catch (e) { if (e.name === "AbortError") return; }
+    try { await navigator.clipboard.writeText(url); b.textContent = "Link disalin"; setTimeout(() => { b.textContent = "Undang teman"; }, 2000); }
+    catch (e) { Net.info = "Kirim link ini ke temanmu: " + url; G.kunciRuang = ""; }
+  });
 
   /* Tuan rumah: antrean, mulai, dan akhir laga. */
   function urusTuan(L) {
@@ -463,11 +481,13 @@
     return R["i" + i] = { c: !!q.c, g: !!q.g, a: +q.a || 0, p: clamp(+q.p || 0, 0, 100), s: +q.s || 0 };
   }
 
-  let inTerakhir = 0;
+  /* Kirim tombol hanya saat berubah. Tamu juga mengirim kabar 3 kali per detik supaya tuan rumah tahu jeda jaringannya. */
+  let inTerakhir = 0, inIsi = "";
   function netInput(segera) {
     if (G.mode !== "online" || !Net.st0 || !Net.st0.on || Net.role < 0) return;
-    if (!segera && G.tick - inTerakhir < 6) return;
-    inTerakhir = G.tick; const q = Ctl[0].inp;
+    const q = Ctl[0].inp, isi = [Net.m, q.c, q.g, q.a, q.s].join();
+    if (!segera && isi === inIsi && (Net.R || G.tick - inTerakhir < 20)) return;
+    inTerakhir = G.tick; inIsi = isi;
     kirim({ in: { m: Net.m, k: G.tick, c: q.c, g: q.g, a: q.a, p: q.p, s: q.s } });
   }
 
@@ -511,6 +531,8 @@
 
   function netTiap(dt) {
     if (!Net.room) return;
+    const pt = !!Net.room.tersambung && !Net.room.tersambung();
+    if (pt !== Net.putus) { Net.putus = pt; Net.kunci = G.kunciRuang = ""; netLayar(); }
     const kini = Date.now(), hidup = new Set(Net.peers.map(p => p.peer));
     for (const [id, o] of Net.ada) { if (hidup.has(id)) o.seen = kini; else if (kini - o.seen > 4000) { Net.ada.delete(id); if (G.layar === "online") netLayar(); } }
     if (!Net.rm) return;
@@ -520,13 +542,13 @@
     if (T && T.id === Net.me && Net.hs != null) {
       Net.sepi = 0; st = urusTuan(L); Net.kirimSt += dt;
       const kunci = st.on ? "" : JSON.stringify(st);
-      if (st.on ? Net.kirimSt > 0.05 : (kunci !== Net.kunciSt || Net.kirimSt > 2)) { Net.kirimSt = 0; Net.kunciSt = kunci; kirim({ st: st.on ? { ...st, S: M.pack(Net.R.S) } : st }); }
+      if (st.on ? Net.kirimSt > 0.05 : kunci !== Net.kunciSt) { Net.kirimSt = 0; Net.kunciSt = kunci; kirim({ st: st.on ? { ...st, S: M.pack(Net.R.S) } : st }); }
     } else {
       if (Net.hs != null && T && T.id !== Net.me) { Net.hs = null; Net.R = null; kirim({ hs: null, st: null }); }
       if (!T) {
         Net.sepi += dt;
         if (Net.sepi > 0.5 && G.layar === "laga") { Net.st0 = null; Net.rd = 0; kirim({ rd: 0, in: null }); G.S = null; G.kunciRuang = ""; Net.info = "Tuan kandang keluar. Laga dihentikan."; buka("ruang"); }
-        if (Net.sepi > 2.5 && L[0].id === Net.me) { Net.hs = kini; kirim({ hs: kini }); }
+        if (Net.sepi > 2.5 && !Net.putus && L[0].id === Net.me) { Net.hs = kini; Net.kunciSt = null; kirim({ hs: kini }); }
       } else { Net.sepi = 0; const q = T.st; if (q && typeof q === "object" && Array.isArray(q.q)) st = q; }
     }
     if (st) {
@@ -548,8 +570,8 @@
     G.pajang = urut.slice(0, 2).map(o => o.look); G.S = null;
     $("jdRuang").textContent = "Kandang " + Net.rm;
     const berdua = urut.length > 1;
-    $("ruangInfo").textContent = [Net.info || (st && st.ct) || (st && Array.isArray(st.last) ? `${rapiNama(st.last[1]) || "Tamu"} menang ${+st.last[2] || 0} lawan ${+st.last[3] || 0}.` : ""),
-    !berdua ? "Menunggu teman. Minta mereka membuka halaman ini, pilih Main online, lalu masuk ke kandangmu." : main ? (siap ? "Menunggu lawan siap…" : "Tekan Siap adu. Laga mulai saat kedua pemain siap.") : "Kamu antre. Pemenang bertahan, yang kalah pindah ke belakang."].filter(Boolean).join(" ");
+    $("ruangInfo").textContent = Net.putus ? "Sambungan putus. Mencoba lagi…" : [Net.info || (st && st.ct) || (st && Array.isArray(st.last) ? `${rapiNama(st.last[1]) || "Tamu"} menang ${+st.last[2] || 0} lawan ${+st.last[3] || 0}.` : ""),
+    !berdua ? Net.web ? "Menunggu teman. Tekan Undang teman untuk mengirim link kandang ini." : "Menunggu teman. Minta mereka membuka halaman ini, pilih Main online, lalu masuk ke kandangmu." : main ? (siap ? "Menunggu lawan siap…" : "Tekan Siap adu. Laga mulai saat kedua pemain siap.") : "Kamu antre. Pemenang bertahan, yang kalah pindah ke belakang."].filter(Boolean).join(" ");
     $("antre").replaceChildren(...urut.slice(0, 12).map((o, i) => {
       const e = document.createElement("div"), w = st && st.win && +st.win[o.id] || 0; e.className = "kartu";
       const ok = st && o.rd === st.m + 1;
@@ -557,6 +579,7 @@
       lukisKecil(e.firstChild, o.look); return e;
     }));
     $("bSiap").hidden = !main || !berdua; $("bSiap").textContent = siap ? "Batal siap" : "Siap adu";
+    $("bUndang").hidden = !Net.web;
     $("bSiap").className = "tbl " + (siap ? "" : "merah");
     ukur();
   }
@@ -572,7 +595,7 @@
   }
   function mulaiSemua(d) {
     if (d && d.look) { Aku.look = rapiLook(d.look); Aku.nama = rapiNama(d.nama) || Aku.nama; }
-    buka("menu"); requestAnimationFrame(bingkai); netMulai(); setInterval(() => { if (Net.st === "cari") netLayar(); }, 3000);
+    buka("menu"); bacaLink(); requestAnimationFrame(bingkai); netMulai(); setInterval(() => { if (Net.st === "cari") netLayar(); }, 3000);
   }
   const hot = window.claude && window.claude.hot;
   if (hot && hot.snapshot) hot.snapshot(() => ({ look: Aku.look, nama: Aku.nama }));
