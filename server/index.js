@@ -353,6 +353,6 @@ export default {
       return new Response("Origin not allowed", { status: 403 });
     }
     const lobbyId = env.LOBBY.idFromName("lobby");
-    return env.LOBBY.get(lobbyId, { locationHint: "apac" }).fetch(request);
+    return env.LOBBY.get(lobbyId, { locationHint: "apac-se" }).fetch(request);
   },
 };
