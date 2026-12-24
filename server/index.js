@@ -32,6 +32,8 @@ const PEN_SEAT_TIMEOUT_MS = 90_000;
 const CLOSE_LEAVING = 4000;
 const CLOSE_REPLACED = 4001;
 const CLOSE_MISBEHAVING = 4002;
+const CLOSE_LOBBY_FULL = 4003;
+const CLOSE_NETWORK_FULL = 4004; // too many connections from one IP
 
 function pickFields(state, fields) {
   const picked = {};
@@ -123,14 +125,24 @@ export class Lobby extends DurableObject {
   async fetch(request) {
     const network = networkOf(request.headers.get("CF-Connecting-IP"));
     if (this.countOpenSockets() >= MAX_PLAYERS) {
-      return new Response("Lobby is full", { status: 503 });
+      return this.refuse(CLOSE_LOBBY_FULL, "lobby is full");
     }
     if (network && this.countOpenSockets(network) >= MAX_CONNECTIONS_PER_IP) {
-      return new Response("Too many connections", { status: 429 });
+      return this.refuse(CLOSE_NETWORK_FULL, "too many connections");
     }
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, network ? [network] : []);
     this.awaitIntroduction(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  /* Browsers hide the HTTP status of a failed WebSocket request from the page, so accept the
+     connection and give the reason as a close code. */
+  refuse(code, reason) {
+    const [client, server] = Object.values(new WebSocketPair());
+    // Not ctx.acceptWebSocket(): that would let the refused client into the lobby.
+    server.accept();
+    server.close(code, reason);
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -353,6 +365,6 @@ export default {
       return new Response("Origin not allowed", { status: 403 });
     }
     const lobbyId = env.LOBBY.idFromName("lobby");
-    return env.LOBBY.get(lobbyId, { locationHint: "apac" }).fetch(request);
+    return env.LOBBY.get(lobbyId, { locationHint: "apac-se" }).fetch(request);
   },
 };

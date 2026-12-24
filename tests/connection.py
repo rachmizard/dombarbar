@@ -44,6 +44,20 @@ COUNT_SENT_MESSAGES = """
 })();
 """
 
+# Opens connections that introduce themselves, so the server keeps them.
+OPEN_CONNECTIONS = """
+(count) => {
+  const url = location.origin.replace(/^http/, "ws") + "/ws";
+  window.__crowd = Array.from({ length: count }, () => {
+    const ws = new WebSocket(url);
+    const bytes = [...crypto.getRandomValues(new Uint8Array(16))];
+    const key = bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    ws.onopen = () => ws.send(JSON.stringify({ key }));
+    return ws;
+  });
+}
+"""
+
 MATCH_SNAPSHOT = """
 (() => {
   const { game, net } = __game;
@@ -227,6 +241,20 @@ def check_replaced_tab(context):
     check("opened in another tab: the old tab says so", "tab lain" in status, status)
 
 
+def check_crowded_network(context):
+    """The server refuses more connections from one IP, and the player is told why."""
+    crowd = context.new_page()
+    crowd.goto(BASE_URL)
+    crowd.evaluate(OPEN_CONNECTIONS, 45)
+    crowd.wait_for_function("__crowd.every((ws) => ws.readyState !== WebSocket.CONNECTING)")
+    page = open_phone(context, BASE_URL)
+    go_online(page, "F")
+    page.wait_for_timeout(9000)
+    status = page.inner_text("#online-status")
+    check("too many players on one network: a clear message", "jaringan ini" in status, status)
+    crowd.close()
+
+
 def check_static_hosting(context):
     """Static hosting without a server, for example GitHub Pages."""
     handler = partial(QuietHandler, directory=str(ROOT))
@@ -255,6 +283,7 @@ def main():
         check_host_changing_ram(waiting_host, players)
         check_spectating_host_lost(waiting_host, players)
         check_replaced_tab(context)
+        check_crowded_network(context)
         check_static_hosting(context)
         browser.close()
 

@@ -244,15 +244,26 @@ if (baseUrl.protocol === "http:") {
 const openSilentSocket = () =>
   new Promise((resolve) => {
     const ws = new WebSocket(WS_URL);
-    ws.onopen = () => resolve(ws);
-    ws.onerror = () => resolve(null);
+    const attempt = { ws, closeCode: null };
+    ws.onclose = (e) => {
+      attempt.closeCode = e.code;
+    };
+    ws.onopen = () => resolve(attempt);
+    ws.onerror = () => resolve(attempt);
   });
 const attempts = await Promise.all(Array.from({ length: 60 }, openSilentSocket));
-const silentSockets = attempts.filter(Boolean);
+await sleep(500);
+const refused = attempts.filter(({ closeCode }) => closeCode !== null);
+const silentSockets = attempts.filter(({ closeCode }) => closeCode === null).map(({ ws }) => ws);
 check(
   "one IP cannot fill the lobby",
   silentSockets.length > 0 && silentSockets.length <= 40,
   silentSockets.length,
+);
+check(
+  "a refused connection gets the reason",
+  refused.length > 0 && refused.every(({ closeCode }) => closeCode === 4004),
+  refused.map(({ closeCode }) => closeCode),
 );
 await sleep(6500);
 check(
