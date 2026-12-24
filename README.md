@@ -27,21 +27,22 @@ Kontrol papan ketik: `A` tangkis, `S` seruduk, `D` skill. Pemain 2: `J`, `K`, `L
 
 ## Isi repo
 
-| Berkas                | Isi                                                         |
-| --------------------- | ----------------------------------------------------------- |
-| `index.html`          | Layar, gaya, dan tombol                                     |
-| `sim.js`              | Aturan main dan lawan komputer. Murni, tanpa DOM            |
-| `renderer.js`         | Gambar domba dan arena                                      |
-| `audio.js`            | Musik kendang dan efek suara                                |
-| `game.js`             | Kontrol, kamera, efek, dan mode online                      |
-| `connection.js`       | Penghubung game ke server online                            |
-| `server/index.js`     | Server online (Cloudflare Worker dan Durable Object)        |
-| `wrangler.jsonc`      | Pengaturan Cloudflare                                       |
-| `.assetsignore`       | Daftar berkas yang tidak disajikan ke pemain                |
-| `tests/balance.js`    | Simulasi komputer lawan komputer untuk semua pasangan domba |
-| `tests/server.mjs`    | Tes server online                                           |
-| `tests/online.py`     | Tes laga online tiga pemain                                 |
-| `tests/connection.py` | Tes link undangan dan putus sambung                         |
+| Berkas                 | Isi                                                         |
+| ---------------------- | ----------------------------------------------------------- |
+| `index.html`           | Layar, gaya, dan tombol                                     |
+| `sim.js`               | Aturan main dan lawan komputer. Murni, tanpa DOM            |
+| `renderer.js`          | Gambar domba dan arena                                      |
+| `audio.js`             | Musik kendang dan efek suara                                |
+| `game.js`              | Kontrol, kamera, efek, dan mode online                      |
+| `connection.js`        | Penghubung game ke server online                            |
+| `server/index.js`      | Server online (Cloudflare Worker dan Durable Object)        |
+| `wrangler.jsonc`       | Pengaturan Cloudflare                                       |
+| `.assetsignore`        | Daftar berkas yang tidak disajikan ke pemain                |
+| `tests/balance.js`     | Simulasi komputer lawan komputer untuk semua pasangan domba |
+| `tests/server.mjs`     | Tes server online                                           |
+| `tests/online.py`      | Tes laga online tiga pemain                                 |
+| `tests/connection.py`  | Tes link undangan dan putus sambung                         |
+| `tests/matchmaking.py` | Tes cari lawan acak                                         |
 
 Nama variabel, fungsi, dan komentar di kode memakai bahasa Inggris. Teks yang dilihat pemain tetap bahasa Indonesia.
 
@@ -59,6 +60,7 @@ Rumus kerusakan ada di fungsi `strikeDamage`. Batas seruduk "Mantap" ada di `STR
 - Satu orang di kandang menjadi tuan rumah. HP tuan rumah menghitung laga dan membagikan hasilnya sekitar 20 kali per detik.
 - HP lain hanya mengirim tombol yang ditekan. HP itu menebak ke depan dengan `sim.js` yang sama, supaya tombol terasa langsung.
 - Kerusakan hanya diputuskan oleh tuan rumah.
+- **Cari lawan acak** memasukkan pemain ke kandang yang baru berisi satu orang. Kalau tidak ada, ia membuka kandang sendiri dan menunggu. Laga mulai sendiri, dan lawan yang tidak kunjung siap dilewati.
 - Jika tuan rumah keluar, pemain yang paling lama di kandang menggantikannya.
 
 - Server hanya meneruskan data antar-HP. Server tidak tahu aturan main.
@@ -95,6 +97,7 @@ npm test                    # keseimbangan domba dan server
 pip install playwright
 playwright install chromium
 python3 tests/connection.py                     # link undangan dan putus sambung
+python3 tests/matchmaking.py                    # cari lawan acak
 python3 tests/online.py http://127.0.0.1:8787   # laga tiga pemain di server
 python3 tests/online.py 90                      # laga dengan jeda jaringan tiruan 90 ms
 ```

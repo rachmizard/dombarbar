@@ -1260,6 +1260,12 @@
     hostSince: null,
     readyFor: 0, // number of the match this player is ready for
     penNotice: "",
+    isSearching: false, // looking for a random opponent; ends when a match starts
+    searchSeconds: 0, // how long the current opponent has kept us waiting
+    searchedAt: 0, // when the search last ran; a gap means this player was away
+    wasAway: false, // since then, until we are alone in the pen
+    skippedPens: new Map(), // pen -> when we gave up on it
+    hasInvited: false, // a friend may be on the way to this pen, so do not leave it
     penState: null, // latest state from the host
     hosted: null, // the host's own working state; null for guests
     hostlessSeconds: 0,
@@ -1365,14 +1371,14 @@
   }
 
   function readyStatusText(penCount) {
-    if (penCount) return "Pilih kandang yang sudah buka, atau buka sendiri.";
+    if (penCount) return "Pilih kandang yang sudah buka, atau tekan Cari lawan acak.";
     const visitors = [...net.people.values()].filter(
       (person) => person.id !== net.selfId && !person.pen && person.source.presence.name,
     ).length;
     if (visitors) {
       return `${visitors} teman sedang membuka halaman ini. Buka kandang, lalu minta mereka masuk.`;
     }
-    return "Belum ada kandang yang buka. Buka kandang, lalu ajak teman masuk dari HP mereka.";
+    return "Belum ada kandang yang buka. Tekan Cari lawan acak untuk menunggu siapa saja, atau buka kandang untuk teman.";
   }
   function unavailableStatusText() {
     if (net.failReason === "replaced") {
@@ -1443,6 +1449,7 @@
     const pens = isReady ? groupByPen() : new Map();
     const notice = net.onlineNotice ? net.onlineNotice + " " : "";
     $("online-status").textContent = notice + onlineStatusText(isReady, pens.size);
+    $("random-opponent-button").disabled = !isReady;
     $("create-pen-button").disabled = !isReady;
     const key = JSON.stringify(
       [...pens].map(([penName, members]) => [penName, members.map((m) => [m.name, m.look])]),
@@ -1451,7 +1458,7 @@
     net.penListKey = key;
     $("pen-list").replaceChildren(...[...pens].slice(0, 12).map(createPenCard));
   }
-  function joinPen(pen, asHost) {
+  function joinPen(pen, asHost, isSearching = false) {
     Object.assign(net, {
       pen,
       joinedAt: Date.now(),
@@ -1465,6 +1472,11 @@
       onlineNotice: "",
       penNotice: "",
       sentStateKey: null,
+      isSearching,
+      searchSeconds: 0,
+      searchedAt: Date.now(),
+      wasAway: false,
+      hasInvited: false,
     });
     sendProfile();
     sendPresence({
@@ -1485,19 +1497,125 @@
     net.pen = null;
     net.hosted = null;
     net.hostSince = null;
+    net.isSearching = false;
     net.penListKey = "";
     game.mode = "demo";
     game.match = null;
     openScreen("online");
   }
-  onTap("create-pen-button", () => {
+  function createPen(isSearching) {
     const taken = new Set([...net.people.values()].map((person) => person.pen));
     let pen;
     do {
       pen = PEN_NAMES[randomInt(10)] + " " + (10 + randomInt(90));
     } while (taken.has(pen));
-    joinPen(pen, true);
-  });
+    joinPen(pen, true, isSearching);
+  }
+  onTap("create-pen-button", () => createPen(false));
+
+  /* Random opponent: join someone who is alone in a pen, or wait in a pen of our own.
+     Someone who is alone and already ready is searching too. */
+  const SKIPPED_PEN_SECONDS = 60;
+  const READY_OPPONENT_PATIENCE = 5; // seconds; a ready opponent should start right away
+  const GUEST_PATIENCE = 15;
+  const HOST_PATIENCE = 30; // longer, because leaving would close the pen of our guest
+  const AWAY_SECONDS = 2;
+
+  const isMatchOfOthers = ({ active, players }) =>
+    active && Array.isArray(players) && !players.includes(net.selfId);
+  const isAloneInPen = (members) => members.length === 1 && members[0].id === net.selfId;
+  function findLonePeople() {
+    const now = Date.now();
+    return [...groupByPen()]
+      .filter(([pen, members]) => {
+        const skippedAt = net.skippedPens.get(pen) || 0;
+        const isSkipped = now - skippedAt < SKIPPED_PEN_SECONDS * 1000;
+        return pen !== net.pen && members.length === 1 && !isSkipped;
+      })
+      .map(([, members]) => members[0])
+      .filter((person) => person.id !== net.selfId);
+  }
+  function searchOpponent() {
+    const lonePeople = findLonePeople();
+    const searching = lonePeople.filter((person) => person.readyFor > 0);
+    const candidates = searching.length ? searching : lonePeople;
+    if (candidates.length && !net.hasInvited) {
+      joinPen(candidates[randomInt(candidates.length)].pen, false, true);
+    } else if (net.pen && isAloneInPen(penMembers())) {
+      waitInThisPen();
+    } else {
+      createPen(true);
+    }
+  }
+  function waitInThisPen() {
+    net.isSearching = true;
+    net.searchSeconds = 0;
+    net.searchedAt = Date.now();
+    net.penNotice = "";
+    game.penKey = "";
+    if (net.hasInvited) stayInThisPen();
+  }
+  function setJoinedAt(joinedAt) {
+    net.joinedAt = joinedAt;
+    sendPresence({ joinedAt });
+  }
+  /* The later searcher moves, so being the earliest makes the others come here. */
+  const stayInThisPen = () => setJoinedAt(1);
+  /* Others may have skipped this pen while we were away. Being the latest makes us move to them. */
+  function searchAgainAfterAbsence() {
+    net.wasAway = false;
+    const others = findLonePeople().map((person) => person.joinedAt);
+    setJoinedAt(Math.max(Date.now(), ...others) + 1);
+  }
+  function startSearch() {
+    net.skippedPens.clear();
+    searchOpponent();
+  }
+  onTap("random-opponent-button", startSearch);
+  onTap("pen-random-opponent-button", startSearch);
+
+  /* People who start searching at the same moment each open a pen. The later one moves, to the
+     closest earlier one, so that two people never swap pens. */
+  function joinEarlierSearcher(self) {
+    const compare = compareBy("joinedAt");
+    const target = findLonePeople()
+      .filter((person) => person.readyFor > 0 && compare(person, self) < 0)
+      .sort(compare)
+      .pop();
+    if (target) joinPen(target.pen, false, true);
+  }
+  function setReadyFor(matchNo) {
+    net.readyFor = matchNo;
+    sendPresence({ readyFor: matchNo });
+    game.penKey = "";
+  }
+  function updateSearch(members, state, dt) {
+    // paused while this player is changing rams
+    if (!net.isSearching || net.disconnected || game.screen !== "pen") return;
+    const now = Date.now();
+    if (now - net.searchedAt > AWAY_SECONDS * 1000) net.wasAway = true;
+    net.searchedAt = now;
+    if (state && !state.active && net.readyFor !== state.matchNo + 1) {
+      setReadyFor(state.matchNo + 1);
+    }
+    if (net.hasInvited) return;
+    if (isAloneInPen(members)) {
+      net.searchSeconds = 0;
+      if (net.wasAway) searchAgainAfterAbsence();
+      else joinEarlierSearcher(members[0]);
+      return;
+    }
+    net.searchSeconds += dt;
+    const opponents = members.filter((person) => person.id !== net.selfId);
+    const isOpponentReady = opponents.some((person) => person.readyFor > 0);
+    const guestPatience = isOpponentReady ? READY_OPPONENT_PATIENCE : GUEST_PATIENCE;
+    const patience = net.hostSince == null ? guestPatience : HOST_PATIENCE;
+    const isTooLate = state && (isMatchOfOthers(state) || state.queue.indexOf(net.selfId) > 1);
+    if (!isTooLate && net.searchSeconds < patience) return;
+    if (!isTooLate) net.skippedPens.set(net.pen, now);
+    searchOpponent();
+    net.penNotice = isTooLate ? "" : "Lawan tadi belum siap.";
+  }
   onTap("leave-pen-button", leavePen);
   onTap("change-ram-button", () => {
     net.readyFor = 0;
@@ -1506,10 +1624,11 @@
   });
   onTap("ready-button", () => {
     if (!net.penState) return;
+    // the second tap of a double tap on "Cari lawan acak" lands here
+    if (Date.now() - net.joinedAt < 500) return;
     const nextMatchNo = net.penState.matchNo + 1;
-    net.readyFor = net.readyFor === nextMatchNo ? 0 : nextMatchNo;
-    sendPresence({ readyFor: net.readyFor });
-    game.penKey = "";
+    net.isSearching = false;
+    setReadyFor(net.readyFor === nextMatchNo ? 0 : nextMatchNo);
   });
 
   /* Invite links, only outside Claude: address#mawar-27 goes straight to the pen Mawar 27. */
@@ -1522,6 +1641,8 @@
   }
   addEventListener("hashchange", readInviteLink);
   onTap("invite-button", async (button) => {
+    net.hasInvited = true;
+    if (net.isSearching) stayInThisPen();
     const slug = net.pen.toLowerCase().replace(" ", "-");
     const url = location.origin + location.pathname + "#" + slug;
     if (navigator.share && matchMedia("(pointer:coarse)").matches) {
@@ -1683,6 +1804,10 @@
   function startOnlineMatch(state) {
     net.matchNo = state.matchNo;
     net.role = state.players.indexOf(net.selfId);
+    if (net.role >= 0) {
+      net.isSearching = false;
+      setReadyFor(0); // or we would look like a searcher when the opponent quits
+    }
     game.mode = "online";
     game.looks = state.looks.map(sanitizeLook);
     game.names = state.names.map((name) => sanitizeName(name) || "Tamu");
@@ -1838,9 +1963,10 @@
       state.active && Array.isArray(players) && Array.isArray(looks) && Array.isArray(names);
     if (hasMatch) {
       if (state.matchNo !== net.matchNo || game.screen !== "match") {
-        // do not interrupt someone who is changing rams, unless it is their turn
+        // do not interrupt someone who is changing rams or searching, unless it is their turn
         const isChangingRam = selection.purpose === "pen" && game.screen === "select";
-        if (!isChangingRam || players.includes(net.selfId)) startOnlineMatch(state);
+        const isBusy = isChangingRam || net.isSearching;
+        if (!isBusy || players.includes(net.selfId)) startOnlineMatch(state);
       }
       if (isNew && !net.hosted && game.screen === "match") {
         net.lastSnapshotTick = game.tick;
@@ -1863,6 +1989,7 @@
     const isHost = host && host.id === net.selfId && net.hostSince != null;
     const state = isHost ? hostPen(members, dt) : followHost(members, host, now, dt);
     if (state) applyPenState(state);
+    updateSearch(members, state, dt);
     if (game.screen === "pen") renderPen(members);
   }
 
@@ -1875,6 +2002,11 @@
     return `${sanitizeName(winnerName) || "Tamu"} menang ${+roundsWon || 0} lawan ${+roundsLost || 0}.`;
   }
   function penHintText({ hasOpponent, isPlaying, isReady }) {
+    if (net.isSearching) {
+      return hasOpponent
+        ? "Lawan ketemu. Menunggu dia siap…"
+        : "Mencari lawan… Laga mulai sendiri saat ada yang masuk.";
+    }
     if (!hasOpponent) {
       return net.isWeb
         ? "Menunggu teman. Tekan Undang teman untuk mengirim link kandang ini."
@@ -1916,6 +2048,7 @@
     const hasOpponent = queued.length > 1;
     const isPlaying = queued.slice(0, 2).some((person) => person.id === net.selfId);
     const isReady = state && net.readyFor === state.matchNo + 1;
+    const isVisiting = net.isSearching && net.hostSince == null;
 
     const key = JSON.stringify([
       queued.map((person) => [
@@ -1929,6 +2062,8 @@
       state && state.lastResult,
       state && state.notice,
       isReady,
+      net.isSearching,
+      isVisiting,
       net.penNotice,
     ]);
     if (key === game.penKey) return;
@@ -1941,10 +2076,12 @@
     $("queue").replaceChildren(
       ...queued.slice(0, 12).map((person, i) => createQueueCard(person, i, state)),
     );
+    $("pen-random-opponent-button").hidden = hasOpponent || net.isSearching;
     $("ready-button").hidden = !isPlaying || !hasOpponent;
     $("ready-button").textContent = isReady ? "Batal siap" : "Siap adu";
     $("ready-button").className = "button " + (isReady ? "" : "red");
-    $("invite-button").hidden = !net.isWeb;
+    // a search may soon leave a pen that belongs to someone else, so do not invite friends there
+    $("invite-button").hidden = !net.isWeb || isVisiting;
     measure();
   }
 
