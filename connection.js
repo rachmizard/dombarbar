@@ -1,6 +1,8 @@
 /* Dombarbar: connection to our own online server (server/index.js).
    It has the same shape as Claude's "room", so game.js does not need to know the difference:
-   presence(patch), onPeers(fn, onFail), plus isConnected(). */
+   presence(patch), onPeers(fn, onFail), plus isConnected().
+   open() rejects with a reason when the server cannot be used: "replaced", "lobby-full",
+   "network-full" or "unreachable". onFail gets the same reasons. */
 (function (root) {
   "use strict";
 
@@ -11,6 +13,8 @@
   const MAX_FIRST_ATTEMPTS = 4;
   const CLOSE_LEAVING = 4000;
   const CLOSE_REPLACED = 4001;
+  // Refusals that may pass, so they are retried before giving up.
+  const REFUSAL_REASONS = { 4003: "lobby-full", 4004: "network-full" };
   const KEY_STORAGE = "dombarbar-key";
 
   // Every field the server keeps, set to null so that stale ones are removed on (re)connect.
@@ -73,7 +77,7 @@
     let sendTimer = 0;
 
     let notifyFrame = 0;
-    let resolveOpen = null; // set until the promise returned by open() settles
+    let pendingOpen = null; // {resolve, reject} until the promise returned by open() settles
 
     function createPeer(id, presence) {
       return {
@@ -164,7 +168,7 @@
       try {
         socket = new WebSocket(url);
       } catch (e) {
-        return fail();
+        return fail("unreachable");
       }
       ws = socket;
       lastHeardAt = Date.now();
@@ -181,20 +185,14 @@
         isReady = false;
         ws = null;
         if (e.code === CLOSE_REPLACED) fail("replaced");
-        else scheduleReconnect();
+        else scheduleReconnect(REFUSAL_REASONS[e.code]);
       };
     }
 
-    function scheduleReconnect() {
+    function scheduleReconnect(reason = "unreachable") {
       attempts++;
-      if (!wasEverReady && attempts > MAX_FIRST_ATTEMPTS) return fail();
+      if (!wasEverReady && attempts > MAX_FIRST_ATTEMPTS) return fail(reason);
       reconnectTimer = setTimeout(connect, Math.min(8000, 400 * 2 ** (attempts - 1)));
-    }
-
-    function settleOpen(result) {
-      if (!resolveOpen) return;
-      resolveOpen(result);
-      resolveOpen = null;
     }
 
     function fail(reason) {
@@ -202,7 +200,8 @@
       myPeer = null;
       otherPeers.clear();
       listeners.splice(0).forEach((listener) => listener.onFail && listener.onFail(reason));
-      settleOpen(null);
+      if (pendingOpen) pendingOpen.reject(new Error(reason));
+      pendingOpen = null;
     }
 
     function dropSilentSocket() {
@@ -269,12 +268,15 @@
       },
     };
 
-    return new Promise((resolve) => {
-      resolveOpen = resolve;
+    return new Promise((resolve, reject) => {
+      pendingOpen = { resolve, reject };
       connect();
       const readyCheck = setInterval(() => {
-        if (isReady) settleOpen(room);
-        if (!resolveOpen) clearInterval(readyCheck);
+        if (isReady && pendingOpen) {
+          pendingOpen.resolve(room);
+          pendingOpen = null;
+        }
+        if (!pendingOpen) clearInterval(readyCheck);
       }, 50);
     });
   }

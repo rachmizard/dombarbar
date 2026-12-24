@@ -1345,7 +1345,11 @@
     }
     if (!claude && window.Connection && /^https?:$/.test(location.protocol)) {
       net.isWeb = true;
-      room = await Connection.open(location.origin.replace(/^http/, "ws") + "/ws");
+      try {
+        room = await Connection.open(location.origin.replace(/^http/, "ws") + "/ws");
+      } catch (error) {
+        net.failReason = error.message;
+      }
     }
     if (!room) {
       net.status = "unavailable";
@@ -1373,6 +1377,12 @@
   function unavailableStatusText() {
     if (net.failReason === "replaced") {
       return "Game ini dibuka di tab lain. Lanjutkan di tab itu, atau muat ulang halaman ini.";
+    }
+    if (net.failReason === "lobby-full") {
+      return "Lobi online sedang penuh. Tunggu sebentar, lalu muat ulang halaman ini. Main berdua di satu HP tetap bisa.";
+    }
+    if (net.failReason === "network-full") {
+      return "Terlalu banyak pemain dari jaringan ini. Coba pakai jaringan lain, lalu muat ulang halaman ini. Main berdua di satu HP tetap bisa.";
     }
     if (net.isWeb || !window.claude) {
       return "Server online tidak ditemukan di alamat ini. Main berdua di satu HP tetap bisa.";
