@@ -1,0 +1,17 @@
+.git
+.github
+.gitignore
+.assetsignore
+.wrangler
+.dev.vars
+.env
+node_modules
+.venv
+__pycache__
+.DS_Store
+server
+tests
+package.json
+package-lock.json
+wrangler.jsonc
+README.md

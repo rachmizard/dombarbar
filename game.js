@@ -1,581 +1,1985 @@
-/* Dombarbar: layar, kontrol, tampilan laga, dan main online. */
+/* Dombarbar: screens, controls, match view, and online play. */
 {
-  "use strict";
-  const $ = id => document.getElementById(id), M = Sim, D = Gambar, { RAMS, clamp } = Sim, lerp = D.lerp;
-  const esc = s => String(s).replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
-  const acak = n => Math.floor(Math.random() * n);
-  const kurang = matchMedia("(prefers-reduced-motion:reduce)");
-  const kanvas = $("layar"), g = kanvas.getContext("2d");
+  const { RAMS, clamp } = Sim;
+  const $ = (id) => document.getElementById(id);
+  const escapeHtml = (s) => String(s).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+  const randomInt = (n) => Math.floor(Math.random() * n);
+  const reducedMotion = matchMedia("(prefers-reduced-motion:reduce)");
+  const canvas = $("stage");
+  const ctx = canvas.getContext("2d");
 
-  /* ---------- pilihan pemain ---------- */
-  const bawaan = r => ({ r, w: D.BADAN[r].w, h: 0 });
-  const Aku = { nama: "", look: bawaan(0), lv: 1 }, Dua = { nama: "Pemain 2", look: bawaan(5) };
-  const angka = (v, n) => (Number.isInteger(v) && v >= 0 && v < n) ? v : 0;
-  const rapiLook = l => ({ r: angka(l && l.r, 6), w: angka(l && l.w, 8), h: angka(l && l.h, 7) });
-  const rapiNama = s => typeof s === "string" ? s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g, "").trim().slice(0, 12) : "";
+  /* ---------- player choices ---------- */
+  const STORAGE_KEY = "dombarbar-player";
+  const LEGACY_STORAGE_KEY = "ad-aku";
+  // control characters, zero-width characters and bidi overrides
+  const UNSAFE_NAME_CHARS = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f]/g;
+
+  const defaultLook = (ram) => ({ ram, wool: Renderer.BODIES[ram].defaultWool, accessory: 0 });
+  const playerOne = { name: "", look: defaultLook(0), difficulty: 1 };
+  const playerTwo = { name: "Pemain 2", look: defaultLook(5) };
+
+  const toIndex = (value, length) =>
+    Number.isInteger(value) && value >= 0 && value < length ? value : 0;
+  const sanitizeLook = (look) => ({
+    ram: toIndex(look && look.ram, 6),
+    wool: toIndex(look && look.wool, 8),
+    accessory: toIndex(look && look.accessory, 7),
+  });
+  const sanitizeName = (name) =>
+    typeof name === "string" ? name.replace(UNSAFE_NAME_CHARS, "").trim().slice(0, 12) : "";
+
+  /* Data saved before the English rename: {nama, look: {r, w, h}, lv}. */
+  function fromLegacyPlayer({ nama, look, lv }) {
+    return {
+      name: nama,
+      look: look && { ram: look.r, wool: look.w, accessory: look.h },
+      difficulty: lv,
+    };
+  }
+  function readSavedPlayer() {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (saved) return saved;
+    const legacy = JSON.parse(localStorage.getItem(LEGACY_STORAGE_KEY) || "null");
+    return legacy && fromLegacyPlayer(legacy);
+  }
   try {
-    const s = JSON.parse(localStorage.getItem("ad-aku") || "null");
-    if (s) { Aku.nama = rapiNama(s.nama); Aku.look = rapiLook(s.look); Aku.lv = angka(s.lv, 3); }
-  } catch (e) { }
-  const simpan = () => { try { localStorage.setItem("ad-aku", JSON.stringify(Aku)); } catch (e) { } };
-
-  /* ---------- keadaan ---------- */
-  const G = { mode: "demo", layar: "", S: null, looks: [], nama: ["", ""], tick: 0, evAkhir: 0, jeda: false, pajang: null, pal: 0, rekap: null, aiM: [{}, {}], hist: [], aku: -1, usai: 0 };
-  const Ctl = [0, 1].map(() => ({ inp: M.INP(), idx: 0 }));
-  const V = [0, 1].map(() => ({ x: 0, ph: 0, amp: 0, kep: 0, lean: 0, st: "", bunyi: 0, hp: 1, kilat: 0 }));
-  const cam = { x: 0, u: 50, cx: 200, gy: 400, goyang: 0 };
-  let W = 0, H = 0, dpr = 1, waktu = 0, ramai = 0.1, bebas = { l: 0, r: 0, b: 0 };
-  const debu = [], kata = [];
-
-  /* ---------- layar ---------- */
-  const LAYAR = ["menu", "pilih", "online", "ruang", "hasil"];
-  function buka(n) {
-    G.layar = n;
-    LAYAR.forEach(k => { $(k).hidden = k !== n; });
-    $("papan").style.display = n === "menu" ? "" : "none";
-    $("hud").hidden = $("pads").hidden = n !== "laga";
-    $("jeda").hidden = true; G.jeda = false;
-    Suara.musik(n === "laga" || n === "menu", n === "laga" ? 116 : 96);
-    if (n === "menu") mulaiDemo();
-    if (n === "pilih") gambarPilih();
-    if (n === "online") { G.S = null; G.pajang = [Aku.look]; netLayar(); }
-    ukur();
-    const p = LAYAR.includes(n) && $(n); if (p) p.scrollTop = 0;
-  }
-  function ukur() {
-    const r = $("main").getBoundingClientRect();
-    W = r.width; H = r.height; dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.round(W * dpr), h = Math.round(H * dpr);
-    if (kanvas.width !== w || kanvas.height !== h) { kanvas.width = w; kanvas.height = h; }
-    bebas = { l: 0, r: W, b: H };
-    const el = G.layar === "laga" ? $("pads") : $(G.layar);
-    if (el && !el.hidden) {
-      const q = el.getBoundingClientRect(), samping = W > H && H <= 560;
-      if (samping && G.layar !== "laga") bebas.r = q.left; else if (samping && $("pads").className !== "dua") { bebas.b = H - 24; const p = el.querySelector(".pad"); if (p) bebas.r = p.getBoundingClientRect().left; } else bebas.b = q.top;
+    const saved = readSavedPlayer();
+    if (saved) {
+      playerOne.name = sanitizeName(saved.name);
+      playerOne.look = sanitizeLook(saved.look);
+      playerOne.difficulty = toIndex(saved.difficulty, 3);
     }
-  }
-  const ro = new ResizeObserver(ukur); ro.observe($("main")); LAYAR.forEach(k => ro.observe($(k))); ro.observe($("pads"));
-
-  function teriak(s, lama) {
-    const e = $("teriak"); e.textContent = s; e.classList.remove("main"); void e.offsetWidth;
-    e.style.setProperty("--d", (lama || 1.1) + "s"); e.classList.add("main");
-  }
-
-  /* ---------- memilih domba ---------- */
-  let P = { siapa: 0, untuk: "cpu" };
-  const orangPilih = () => P.siapa ? Dua : Aku;
-  function lukisKecil(c, look) {
-    const w = 124, h = 106; c.width = w; c.height = h; const k = c.getContext("2d");
-    k.translate(w * 0.42, h - 8); k.scale(0.43, 0.43); D.domba(k, look, { t: 0.4, kep: 0.05 });
-  }
-  function bukaPilih(untuk, siapa) { P = { untuk, siapa: siapa || 0 }; buka("pilih"); }
-  function gambarPilih() {
-    const o = orangPilih(), L = o.look, R = RAMS[L.r];
-    $("jdPilih").textContent = P.untuk === "lokal" ? (P.siapa ? "Pemain 2, pilih domba" : "Pemain 1, pilih domba") : "Pilih domba";
-    if (!$("rams").children.length) {
-      $("rams").innerHTML = RAMS.map((r, i) => `<button data-r="${i}" aria-label="${r.nama}, ${r.jenis}"><canvas></canvas><span>${r.nama}</span></button>`).join("");
-      $("rams").querySelectorAll("canvas").forEach((c, i) => lukisKecil(c, bawaan(i)));
-      $("wol").innerHTML = D.BULU.map((b, i) => `<button data-w="${i}" aria-label="${b.n}"><span style="background:${b.c}"></span></button>`).join("");
-      $("hias").innerHTML = D.HIAS.map((b, i) => `<button class="cip" data-h="${i}">${b}</button>`).join("");
-      $("lv").innerHTML = ["Santai", "Biasa", "Jago"].map((b, i) => `<button class="cip" data-lv="${i}">${b}</button>`).join("");
-    }
-    const tekan = (id, k, v) => $(id).querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", +b.dataset[k] === v));
-    tekan("rams", "r", L.r); tekan("wol", "w", L.w); tekan("hias", "h", L.h); tekan("lv", "lv", Aku.lv);
-    $("lv").hidden = P.untuk !== "cpu";
-    const bar = (n, v, a, b) => `<span>${n}</span><i><b style="width:${Math.round(30 + 70 * (v - a) / (b - a))}%"></b></i>`;
-    $("info").innerHTML = `<div><h3>${R.nama}</h3><p>${R.jenis}</p></div><div class="ukur">${bar("Darah", R.hp, 95, 118)}${bar("Power", R.atk, 0.97, 1.07)}${bar("Lari", R.spd, 0.86, 1.2)}</div><p style="grid-column:1/-1"><b>${R.skill}.</b> ${R.ket}</p>`;
-    if (document.activeElement !== $("nama")) $("nama").value = o.nama;
-    $("nama").placeholder = P.siapa ? "Pemain 2" : "Namamu";
-    $("bLanjut").textContent = { cpu: "Adu!", lokal: P.siapa ? "Adu!" : "Lanjut", online: "Lanjut", ruang: "Pakai" }[P.untuk];
-    G.S = null; G.pajang = [L];
-  }
-  const ketuk = (id, f) => $(id).addEventListener("click", e => { const b = e.target.closest("button"); if (b) { Suara.bangun(); Suara.putar("klik"); f(b, e); } });
-  let salam = 0;
-  ketuk("rams", b => { const o = orangPilih(), r = +b.dataset.r; o.look = { r, w: D.BADAN[r].w, h: o.look.h }; salam = 1; Suara.embe([400, 270, 520, 440, 340, 610][r], 0.6, 0.3); gambarPilih(); });
-  ketuk("wol", b => { orangPilih().look.w = +b.dataset.w; gambarPilih(); });
-  ketuk("hias", b => { orangPilih().look.h = +b.dataset.h; gambarPilih(); });
-  ketuk("lv", b => { Aku.lv = +b.dataset.lv; gambarPilih(); });
-  $("nama").addEventListener("input", () => { orangPilih().nama = rapiNama($("nama").value); simpan(); });
-  $("nama").addEventListener("keydown", e => { if (e.key === "Enter") $("nama").blur(); });
-  ketuk("bLanjut", () => {
-    simpan(); $("nama").blur();
-    if (P.untuk === "cpu") return mulai("cpu");
-    if (P.untuk === "lokal") return P.siapa ? mulai("lokal") : bukaPilih("lokal", 1);
-    kirimDiri();
-    if (P.untuk === "ruang") { G.kunciRuang = ""; buka("ruang"); } else buka("online");
-  });
-  ketuk("bBalik", () => { simpan(); if (P.untuk === "lokal" && P.siapa) bukaPilih("lokal", 0); else if (P.untuk === "ruang") { kirimDiri(); G.kunciRuang = ""; buka("ruang"); } else buka("menu"); });
-
-  /* ---------- memulai laga ---------- */
-  function mulaiDemo() {
-    const a = acak(6), b = (a + 1 + acak(5)) % 6;
-    G.mode = "demo"; G.looks = [{ ...bawaan(a), h: acak(7) }, { ...bawaan(b), h: acak(7) }]; G.nama = ["", ""]; G.aku = -1;
-    siapkan([a, b], [M.INP(), M.INP()]); G.S.t = M.SIAP - 40;
-  }
-  function siapkan(ids, inp) {
-    G.S = M.newMatch(ids, inp); G.pajang = null; G.evAkhir = 0; G.aiM = [{}, {}]; G.usai = 0; G.pal = 0;
-    G.rekap = [0, 1].map(() => ({ mantap: 0, pas: 0, skill: 0, luka: 0 }));
-    V.forEach((v, i) => { v.x = G.S.r[i].x; v.hp = 1; v.st = ""; v.amp = v.kep = v.lean = 0; });
-    debu.length = kata.length = 0;
-  }
-  function mulai(mode) {
-    G.mode = mode;
-    if (mode === "cpu") {
-      const r = (Aku.look.r + 1 + acak(5)) % 6;
-      Dua.cpu = { r, w: D.BADAN[r].w, h: acak(7) };
-      G.looks = [Aku.look, Dua.cpu]; G.nama = [Aku.nama || "Kamu", "Komputer"]; G.aku = 0;
-    } else { G.looks = [Aku.look, Dua.look]; G.nama = [Aku.nama || "Pemain 1", Dua.nama || "Pemain 2"]; G.aku = -1; }
-    Ctl[0].idx = 0; Ctl[1].idx = 1;
-    siapkan(G.looks.map(l => l.r), Ctl.map(c => c.inp));
-    pasangPad(mode === "lokal" ? 2 : 1); hudNama(); buka("laga");
-    teriak("Ronde 1", 1.3);
+  } catch (e) {}
+  function savePlayer() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(playerOne));
+    } catch (e) {}
   }
 
-  /* ---------- kontrol ---------- */
-  function pasangPad(n) {
-    const p = $("pads"); p.className = n === 2 ? "dua" : "";
-    p.innerHTML = n === 0 ? `<p id="nonton">Kamu menonton laga ini</p>` : Array.from({ length: n }, (_, i) => `<div class="pad ${(n === 2 ? i : Ctl[0].idx) ? "p2" : ""}" data-p="${i}"><button class="k" data-b="k">Skill<small></small></button><button class="t" data-b="t">Tangkis</button><button class="s" data-b="s">Seruduk<small>tahan, lalu lepas</small></button></div>`).join("");
-    G.pad = [...p.querySelectorAll(".pad")].map(e => ({ k: e.querySelector(".k"), t: e.querySelector(".t"), s: e.querySelector(".s"), ks: e.querySelector(".k small"), a: {} }));
-    Ctl.forEach(c => { c.inp.c = c.inp.g = false; });
-  }
-  function tombol(k, b, turun) {
-    const c = Ctl[k], q = c.inp, S = G.S, pad = G.pad && G.pad[k];
-    if (!S || G.layar !== "laga" || !pad || !pad.s) return;
-    const r = S.r[c.idx];
-    pad[b === "s" ? "s" : b === "t" ? "t" : "k"].classList.toggle("tekan", turun);
-    if (b === "s") {
-      if (turun) q.c = true;
-      else if (q.c) {
-        q.c = false;
-        if (S.ph === "fight" && r.st === "charge" && r.c > 0) { q.p = Math.round(M.gauge(r.c, r.id) * 10) / 10; q.a++; }
-        else if (S.ph === "fight" && r.st === "idle") { q.p = 8; q.a++; }
-      }
-    } else if (b === "t") q.g = turun;
-    else if (turun && S.ph === "fight" && r.mp >= 100) q.s++;
-    netInput(true);
-  }
-  const jari = new Map();
-  $("pads").addEventListener("pointerdown", e => {
-    const b = e.target.closest("button"); if (!b) return;
-    e.preventDefault(); Suara.bangun();
-    const k = +b.parentElement.dataset.p; jari.set(e.pointerId, [k, b.dataset.b]);
-    try { b.setPointerCapture(e.pointerId); } catch (x) { }
-    tombol(k, b.dataset.b, true);
-  });
-  const angkat = e => { const j = jari.get(e.pointerId); if (j) { jari.delete(e.pointerId); tombol(j[0], j[1], false); } };
-  ["pointerup", "pointercancel", "lostpointercapture"].forEach(n => $("pads").addEventListener(n, angkat));
-  $("pads").addEventListener("contextmenu", e => e.preventDefault());
-  $("pads").addEventListener("touchstart", e => e.preventDefault(), { passive: false });
-  const KUNCI = { KeyA: [0, "t"], KeyS: [0, "s"], KeyD: [0, "k"], KeyJ: [1, "t"], KeyK: [1, "s"], KeyL: [1, "k"], Space: [0, "s"] };
-  const papanKetik = (e, turun) => {
-    if (e.target.tagName === "INPUT" || G.layar !== "laga" || e.repeat || e.ctrlKey || e.metaKey) return;
-    if (e.code === "Escape" && turun) return jeda(true);
-    const k = KUNCI[e.code]; if (!k) return;
-    e.preventDefault(); Suara.bangun(); tombol(G.mode === "lokal" ? k[0] : 0, k[1], turun);
+  /* ---------- state ---------- */
+  const game = {
+    mode: "demo", // demo, cpu, local, online
+    screen: "",
+    match: null,
+    looks: [],
+    names: ["", ""],
+    tick: 0,
+    lastEventSeq: 0,
+    paused: false,
+    showcase: null, // looks displayed while there is no match
+    paletteIndex: 0,
+    recap: null,
+    computerMemory: [{}, {}],
+    inputHistory: [], // ring buffer of the last 128 ticks, for prediction
+    playerIndex: -1, // which ram is "Kamu"; -1 if none
+    pads: null,
+    penKey: "", // what the pen screen last rendered
   };
-  addEventListener("keydown", e => papanKetik(e, true)); addEventListener("keyup", e => papanKetik(e, false));
-  addEventListener("blur", () => { jari.clear(); Ctl.forEach(c => { c.inp.c = c.inp.g = false; }); netInput(true); });
+  const controls = [0, 1].map(() => ({ input: Sim.createInput(), ramIndex: 0 }));
+  const views = [0, 1].map(() => ({
+    x: 0,
+    gaitPhase: 0,
+    gait: 0,
+    headDown: 0,
+    lean: 0,
+    state: "",
+    lastRunSoundAt: 0,
+    hp: 1, // trails behind the real health
+    flash: 0,
+  }));
+  const camera = { x: 0, scale: 50, centerX: 200, groundY: 400, shake: 0, ready: false };
+  let width = 0;
+  let height = 0;
+  let dpr = 1;
+  let time = 0;
+  let crowdExcitement = 0.1;
+  let freeArea = { left: 0, right: 0, bottom: 0 }; // part of the canvas not covered by UI
+  const particles = [];
+  const floatingTexts = [];
 
-  function jeda(on) { $("jeda").hidden = !on; G.jeda = on && G.mode !== "online"; }
-  ketuk("bJeda", () => jeda(true)); ketuk("bTerus", () => jeda(false));
-  ketuk("bUdah", () => { if (G.mode === "online") keluarRuang(); else buka("menu"); });
-  ketuk("bCpu", () => bukaPilih("cpu")); ketuk("bLokal", () => bukaPilih("lokal")); ketuk("bOnline", () => bukaPilih("online"));
-  ketuk("bCara", () => { $("cara").hidden = false; }); ketuk("bPaham", () => { $("cara").hidden = true; });
-  ketuk("bLagi", () => mulai(G.mode)); ketuk("bGanti2", () => bukaPilih(G.mode)); ketuk("bMenu", () => buka("menu")); ketuk("bBalik2", () => buka("menu"));
-  const gbrSuara = () => { $("bSuara").innerHTML = `<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${Suara.nyala ? '<path d="M17 9q2 3 0 6M20 6q4 6 0 12"/>' : '<path d="m17 9 5 6M22 9l-5 6"/>'}</svg>`; $("bSuara").setAttribute("aria-label", Suara.nyala ? "Matikan suara" : "Nyalakan suara"); };
-  $("bSuara").addEventListener("click", () => { Suara.bangun(); Suara.ganti(); gbrSuara(); }); gbrSuara();
-  addEventListener("pointerdown", () => Suara.bangun(), true);
-
-  /* ---------- papan skor ---------- */
-  const SISI = [...document.querySelectorAll("#hud .sisi")].map(e => ({ nm: e.querySelector("span"), pip: e.querySelectorAll(".pip i"), u: e.querySelector("u"), b: e.querySelector(".darah b"), t: e.querySelector(".tipis b"), k: e.querySelector(".sk b"), a: {} }));
-  function hudNama() { SISI.forEach((s, i) => { s.nm.textContent = G.nama[i]; }); }
-  const geser = (o, k, el, v) => { v = Math.round(clamp(v, 0, 1) * 500) / 500; if (o.a[k] !== v) { o.a[k] = v; el.style.transform = `scaleX(${v})`; } };
-  function hud(dt) {
-    const S = G.S;
-    SISI.forEach((s, i) => {
-      const r = S.r[i], v = V[i], h = r.hp / RAMS[r.id].hp;
-      v.hp = v.hp < h ? h : v.hp - Math.max(0, v.hp - h) * Math.min(1, dt * 2.4);
-      geser(s, "b", s.b, h); geser(s, "u", s.u, v.hp); geser(s, "t", s.t, r.sta / 100); geser(s, "k", s.k, r.mp / 100);
-      if (s.a.w !== S.w[i]) { s.a.w = S.w[i]; s.pip.forEach((p, j) => p.classList.toggle("w", j < S.w[i])); }
+  /* ---------- screens ---------- */
+  const SCREENS = ["menu", "select", "online", "pen", "results"];
+  function openScreen(name) {
+    const isMatch = name === "match";
+    game.screen = name;
+    SCREENS.forEach((id) => {
+      $(id).hidden = id !== name;
     });
-    const j = String(Math.ceil(S.clk / 60)); if ($("jam").textContent !== j) $("jam").textContent = j;
-    (G.pad || []).forEach((p, k) => {
-      const r = S.r[Ctl[k].idx], gz = r.st === "charge" ? Math.round(M.gauge(r.c, r.id)) : 0, mp = Math.floor(r.mp);
-      if (p.a.p !== gz) { p.a.p = gz; p.s.style.setProperty("--p", gz); p.s.classList.toggle("mantap", gz >= M.MANTAP); }
-      if (p.a.m !== mp) { p.a.m = mp; p.k.style.setProperty("--m", mp); p.k.classList.toggle("penuh", mp >= 100); p.ks.textContent = mp >= 100 ? RAMS[r.id].skill : mp + "%"; }
-    });
+    $("sign").style.display = name === "menu" ? "" : "none";
+    $("hud").hidden = !isMatch;
+    $("pads").hidden = !isMatch;
+    $("pause").hidden = true;
+    game.paused = false;
+    GameAudio.setMusic(isMatch || name === "menu", isMatch ? 116 : 96);
+    if (name === "menu") startDemo();
+    if (name === "select") renderSelect();
+    if (name === "online") {
+      game.match = null;
+      game.showcase = [playerOne.look];
+      renderOnline();
+    }
+    measure();
+    const section = SCREENS.includes(name) && $(name);
+    if (section) section.scrollTop = 0;
   }
+  function measure() {
+    const bounds = $("main").getBoundingClientRect();
+    width = bounds.width;
+    height = bounds.height;
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    const pixelWidth = Math.round(width * dpr);
+    const pixelHeight = Math.round(height * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+    freeArea = { left: 0, right: width, bottom: height };
 
-  /* ---------- kejadian menjadi efek ---------- */
-  function percik(x, y, n, c, kuat, r) {
-    if (kurang.matches) n = Math.min(n, 4);
-    for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = kuat * (0.3 + Math.random()); debu.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + kuat * 0.4, g: c === "debu" ? 1 : 7, l: 0, L: 0.35 + Math.random() * 0.4, r: r * (0.5 + Math.random()), c }); }
-    if (debu.length > 240) debu.splice(0, debu.length - 240);
-  }
-  const tulis = (s, x, y, c, z) => { kata.push({ s, x, y, c, z, l: 0 }); if (kata.length > 7) kata.shift(); };
-  const goyang = v => { if (!kurang.matches) cam.goyang = Math.max(cam.goyang, v); };
-  const getar = ms => { if (G.mode !== "demo") try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } };
-  function kejadian(e) {
-    const S = G.S, laga = G.mode !== "demo", bunyi = (n, p) => laga && Suara.putar(n, p);
-    const x = e.x, w = e.w, rx = w >= 0 && S.r[w] ? S.r[w].x : 0, d = w ? 1 : -1, bulu = w >= 0 ? D.BULU[G.looks[w].w].c : "#fff", R = G.rekap;
-    const catat = (i, k, n) => { if (R && R[i]) R[i][k] += n; };
-    switch (e.k) {
-      case "go": G.pal = Math.min(2, S.rd - 1); if (laga) teriak("Adu!", 0.8); bunyi("gong"); ramai = 1; break;
-      case "hit": case "clash": case "jebol":
-        percik(x, 1.15, 10 + e.p / 6, "#fff6c9", 3 + e.p / 28, 0.07); percik(rx, 1.2, 8 + e.p / 9, bulu, 3, 0.13); percik(x, 0.1, 8, "debu", 2, 0.22);
-        tulis("-" + e.d, rx + d * 0.2, 2.5, "#fff", 0.5 + e.d / 60);
-        if (e.k === "jebol") tulis("Jebol!", x, 3.1, "#ffcf1f", 0.55);
-        else if (e.m) { tulis("Mantap!", x, 3.1, "#ffcf1f", 0.66); catat(1 - w, "mantap", 1); }
-        else if (e.k === "clash") tulis("Kalah power", rx, 3.05, "#ffcf1f", 0.4);
-        goyang(0.08 + e.p / 420); bunyi("bentur", e.p / 100); if (e.m) bunyi("sorak"); ramai = 1; V[w].kilat = 0.18; catat(1 - w, "luka", e.d); getar(e.m ? 60 : 25); break;
-      case "seri": percik(x, 1.2, 22, "#fff6c9", 5, 0.08); percik(x, 0.1, 10, "debu", 2.4, 0.22); tulis("Seimbang!", x, 3, "#fff", 0.55); goyang(0.24); bunyi("bentur", 0.8); ramai = 1; getar(40); break;
-      case "blok": percik(x, 1.2, 8, "#cfe9ff", 3, 0.07); tulis("Tangkis", rx, 2.7, "#cfe9ff", 0.42); if (e.d) tulis("-" + e.d, rx + d * 0.4, 2.2, "#fff", 0.4); bunyi("blok"); goyang(0.08); catat(1 - w, "luka", e.d); break;
-      case "pas": percik(x, 1.4, 20, "#8df0ff", 5, 0.09); tulis("Tangkis pas!", x, 3.1, "#8df0ff", 0.58); bunyi("pas"); goyang(0.12); ramai = 1; catat(1 - w, "pas", 1); getar(30); break;
-      case "pagar": percik(rx + d * 1.1, 1.1, 12, "#e2be55", 4, 0.1); tulis("Mentok pagar -" + e.d, rx * 0.86, 2.15, "#fff", 0.38); bunyi("pagar"); goyang(0.14); catat(1 - w, "luka", e.d); break;
-      case "cast": if (laga) teriak(RAMS[S.r[w].id].skill, 1); bunyi("skill"); if (laga) Suara.embe([400, 250, 520, 440, 330, 620][S.r[w].id], 0.5, 0.4); catat(w, "skill", 1); break;
-      case "gempa": for (let i = -4; i <= 4; i++) percik(i, 0.05, 5, "debu", 2.6, 0.26); tulis("-" + e.d, rx, 2.5, "#fff", 0.55); goyang(0.5); bunyi("gempa"); ramai = 1; catat(1 - w, "luka", e.d); getar(120); break;
-      case "embe": if (laga) Suara.embe(560, 1, 0.75); tulis("Embeee!", -rx * 0.6, 3, "#ffcf1f", 0.8); tulis("-" + e.d, rx, 2.5, "#fff", 0.55); goyang(0.3); ramai = 1; catat(1 - w, "luka", e.d); break;
-      case "jamu": percik(rx, 1.3, 22, "#7be08d", 3, 0.1); tulis("Segar!", rx, 2.8, "#9cf5ab", 0.55); bunyi("jamu"); break;
-      case "baja": percik(rx, 1.3, 20, "#dff3ff", 4, 0.08); tulis("Kebal!", rx, 2.8, "#dff3ff", 0.55); bunyi("baja"); break;
-      case "pantul": tulis("Pantul -" + e.d, rx, 2.9, "#dff3ff", 0.45); bunyi("baja"); V[w].kilat = 0.15; break;
-      case "waktu": if (laga) teriak("Waktu habis!", 1.2); break;
-      case "ko": if (laga) { if (e.w >= 0 && S.r[e.w].hp <= 0) teriak("Keok!", 1.6); Suara.embe(300, 1.1, 0.4); } bunyi("sorak"); goyang(0.35); ramai = 1.2; getar(150); break;
+    const isMatch = game.screen === "match";
+    const overlay = isMatch ? $("pads") : $(game.screen);
+    if (!overlay || overlay.hidden) return;
+    const overlayBounds = overlay.getBoundingClientRect();
+    const isSideways = width > height && height <= 560;
+    if (isSideways && !isMatch) {
+      freeArea.right = overlayBounds.left;
+    } else if (isSideways && $("pads").className !== "two-player") {
+      freeArea.bottom = height - 24;
+      const pad = overlay.querySelector(".pad");
+      if (pad) freeArea.right = pad.getBoundingClientRect().left;
+    } else {
+      freeArea.bottom = overlayBounds.top;
     }
   }
-  function bacaKejadian() { for (const e of G.S.evs) if (e.i > G.evAkhir) { G.evAkhir = e.i; kejadian(e); } }
+  const resizeObserver = new ResizeObserver(measure);
+  resizeObserver.observe($("main"));
+  SCREENS.forEach((id) => resizeObserver.observe($(id)));
+  resizeObserver.observe($("pads"));
 
-  /* ---------- langkah 60 kali per detik ---------- */
-  let rdAkhir = 1;
-  function tik() {
-    const S = G.S; if (!S) return;
-    G.tick++;
-    if (G.mode === "online") { netLangkah(); }
-    else {
-      const I = G.mode === "demo" ? [M.ai(S, 0, 1, G.aiM[0]), M.ai(S, 1, 1, G.aiM[1])] : G.mode === "cpu" ? [Ctl[0].inp, M.ai(S, 1, Aku.lv, G.aiM[1])] : [Ctl[0].inp, Ctl[1].inp];
-      M.step(S, I); bacaKejadian();
-      if (S.ph === "over") {
-        if (S.t === 1 && G.mode !== "demo") teriak(G.nama[S.wn] + " menang!", 1.8);
-        if (S.t === 100) G.mode === "demo" ? mulaiDemo() : tampilHasil();
+  function announce(text, seconds) {
+    const el = $("announcement");
+    el.textContent = text;
+    el.classList.remove("playing");
+    void el.offsetWidth; // force a reflow so the animation restarts
+    el.style.setProperty("--duration", (seconds || 1.1) + "s");
+    el.classList.add("playing");
+  }
+
+  /* ---------- choosing a ram ---------- */
+  const DIFFICULTIES = ["Santai", "Biasa", "Jago"];
+  const SELECT_BLEAT_PITCHES = [400, 270, 520, 440, 340, 610];
+  let selection = { playerIndex: 0, purpose: "cpu" }; // purpose: cpu, local, online, pen
+  let greeting = 0; // 1 right after picking a ram, then fades: the ram nods
+  const selectingPlayer = () => (selection.playerIndex ? playerTwo : playerOne);
+
+  function drawThumbnail(thumbnail, look) {
+    const w = 124;
+    const h = 106;
+    thumbnail.width = w;
+    thumbnail.height = h;
+    const thumbnailCtx = thumbnail.getContext("2d");
+    thumbnailCtx.translate(w * 0.42, h - 8);
+    thumbnailCtx.scale(0.43, 0.43);
+    Renderer.drawRam(thumbnailCtx, look, { time: 0.4, headDown: 0.05 });
+  }
+  function openSelect(purpose, playerIndex) {
+    selection = { purpose, playerIndex: playerIndex || 0 };
+    openScreen("select");
+  }
+  function buildSelectOptions() {
+    $("ram-list").innerHTML = RAMS.map(
+      (ram, i) =>
+        `<button data-ram="${i}" aria-label="${ram.name}, ${ram.breed}"><canvas></canvas><span>${ram.name}</span></button>`,
+    ).join("");
+    $("ram-list")
+      .querySelectorAll("canvas")
+      .forEach((thumbnail, i) => drawThumbnail(thumbnail, defaultLook(i)));
+    $("wools").innerHTML = Renderer.WOOLS.map(
+      (wool, i) =>
+        `<button data-wool="${i}" aria-label="${wool.name}"><span style="background:${wool.color}"></span></button>`,
+    ).join("");
+    $("accessories").innerHTML = Renderer.ACCESSORIES.map(
+      (name, i) => `<button class="chip" data-accessory="${i}">${name}</button>`,
+    ).join("");
+    $("difficulty").innerHTML = DIFFICULTIES.map(
+      (name, i) => `<button class="chip" data-difficulty="${i}">${name}</button>`,
+    ).join("");
+  }
+  function markPressed(id, dataKey, value) {
+    $(id)
+      .querySelectorAll("button")
+      .forEach((button) => button.setAttribute("aria-pressed", +button.dataset[dataKey] === value));
+  }
+  function statBar(label, value, min, max) {
+    const percent = Math.round(30 + (70 * (value - min)) / (max - min));
+    return `<span>${label}</span><i><b style="width:${percent}%"></b></i>`;
+  }
+  function selectTitle() {
+    if (selection.purpose !== "local") return "Pilih domba";
+    return selection.playerIndex ? "Pemain 2, pilih domba" : "Pemain 1, pilih domba";
+  }
+  function confirmLabel() {
+    switch (selection.purpose) {
+      case "cpu":
+        return "Adu!";
+      case "local":
+        return selection.playerIndex ? "Adu!" : "Lanjut";
+      case "online":
+        return "Lanjut";
+      case "pen":
+        return "Pakai";
+    }
+  }
+  function renderSelect() {
+    const player = selectingPlayer();
+    const { look } = player;
+    const ram = RAMS[look.ram];
+    $("select-title").textContent = selectTitle();
+    if (!$("ram-list").children.length) buildSelectOptions();
+    markPressed("ram-list", "ram", look.ram);
+    markPressed("wools", "wool", look.wool);
+    markPressed("accessories", "accessory", look.accessory);
+    markPressed("difficulty", "difficulty", playerOne.difficulty);
+    $("difficulty").hidden = selection.purpose !== "cpu";
+    const stats =
+      statBar("Darah", ram.hp, 95, 118) +
+      statBar("Power", ram.attack, 0.97, 1.07) +
+      statBar("Lari", ram.speed, 0.86, 1.2);
+    $("ram-info").innerHTML =
+      `<div><h3>${ram.name}</h3><p>${ram.breed}</p></div>` +
+      `<div class="stats">${stats}</div>` +
+      `<p style="grid-column:1/-1"><b>${ram.skill}.</b> ${ram.description}</p>`;
+    if (document.activeElement !== $("player-name")) $("player-name").value = player.name;
+    $("player-name").placeholder = selection.playerIndex ? "Pemain 2" : "Namamu";
+    $("select-confirm-button").textContent = confirmLabel();
+    game.match = null;
+    game.showcase = [look];
+  }
+  function onTap(id, handler) {
+    $(id).addEventListener("click", (e) => {
+      const button = e.target.closest("button");
+      if (!button) return;
+      GameAudio.unlock();
+      GameAudio.play("click");
+      handler(button);
+    });
+  }
+  function returnToPen() {
+    game.penKey = "";
+    openScreen("pen");
+  }
+  onTap("ram-list", (button) => {
+    const player = selectingPlayer();
+    const ram = +button.dataset.ram;
+    player.look = { ...defaultLook(ram), accessory: player.look.accessory };
+    greeting = 1;
+    GameAudio.bleat(SELECT_BLEAT_PITCHES[ram], 0.6, 0.3);
+    renderSelect();
+  });
+  onTap("wools", (button) => {
+    selectingPlayer().look.wool = +button.dataset.wool;
+    renderSelect();
+  });
+  onTap("accessories", (button) => {
+    selectingPlayer().look.accessory = +button.dataset.accessory;
+    renderSelect();
+  });
+  onTap("difficulty", (button) => {
+    playerOne.difficulty = +button.dataset.difficulty;
+    renderSelect();
+  });
+  $("player-name").addEventListener("input", () => {
+    selectingPlayer().name = sanitizeName($("player-name").value);
+    savePlayer();
+  });
+  $("player-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") $("player-name").blur();
+  });
+  onTap("select-confirm-button", () => {
+    savePlayer();
+    $("player-name").blur();
+    if (selection.purpose === "cpu") {
+      startMatch("cpu");
+    } else if (selection.purpose === "local") {
+      if (selection.playerIndex) startMatch("local");
+      else openSelect("local", 1);
+    } else {
+      sendProfile();
+      if (selection.purpose === "pen") returnToPen();
+      else openScreen("online");
+    }
+  });
+  onTap("select-back-button", () => {
+    savePlayer();
+    if (selection.purpose === "local" && selection.playerIndex) {
+      openSelect("local", 0);
+    } else if (selection.purpose === "pen") {
+      sendProfile();
+      returnToPen();
+    } else {
+      openScreen("menu");
+    }
+  });
+
+  /* ---------- starting a match ---------- */
+  function startDemo() {
+    const first = randomInt(6);
+    const second = (first + 1 + randomInt(5)) % 6;
+    game.mode = "demo";
+    game.looks = [
+      { ...defaultLook(first), accessory: randomInt(7) },
+      { ...defaultLook(second), accessory: randomInt(7) },
+    ];
+    game.names = ["", ""];
+    game.playerIndex = -1;
+    prepareMatch([first, second], [Sim.createInput(), Sim.createInput()]);
+    game.match.phaseTick = Sim.READY_TICKS - 40;
+  }
+  function prepareMatch(ramIds, inputs) {
+    game.match = Sim.createMatch(ramIds, inputs);
+    game.showcase = null;
+    game.lastEventSeq = 0;
+    game.computerMemory = [{}, {}];
+    game.paletteIndex = 0;
+    game.recap = [0, 1].map(() => ({ strongStrikes: 0, perfectBlocks: 0, skills: 0, damage: 0 }));
+    views.forEach((view, i) => {
+      view.x = game.match.rams[i].x;
+      view.hp = 1;
+      view.state = "";
+      view.gait = 0;
+      view.headDown = 0;
+      view.lean = 0;
+    });
+    particles.length = 0;
+    floatingTexts.length = 0;
+  }
+  function startMatch(mode) {
+    game.mode = mode;
+    if (mode === "cpu") {
+      const ram = (playerOne.look.ram + 1 + randomInt(5)) % 6;
+      const computerLook = { ...defaultLook(ram), accessory: randomInt(7) };
+      game.looks = [playerOne.look, computerLook];
+      game.names = [playerOne.name || "Kamu", "Komputer"];
+      game.playerIndex = 0;
+    } else {
+      game.looks = [playerOne.look, playerTwo.look];
+      game.names = [playerOne.name || "Pemain 1", playerTwo.name || "Pemain 2"];
+      game.playerIndex = -1;
+    }
+    controls[0].ramIndex = 0;
+    controls[1].ramIndex = 1;
+    prepareMatch(
+      game.looks.map((look) => look.ram),
+      controls.map((control) => control.input),
+    );
+    buildPads(mode === "local" ? 2 : 1);
+    renderHudNames();
+    openScreen("match");
+    announce("Ronde 1", 1.3);
+  }
+
+  /* ---------- controls ---------- */
+  function releaseHeldInputs() {
+    controls.forEach(({ input }) => {
+      input.charge = false;
+      input.guard = false;
+    });
+  }
+  function padHtml(padIndex, isSecondRam) {
+    return (
+      `<div class="pad ${isSecondRam ? "p2" : ""}" data-player="${padIndex}">` +
+      `<button class="skill" data-action="skill">Skill<small></small></button>` +
+      `<button class="guard" data-action="guard">Tangkis</button>` +
+      `<button class="strike" data-action="strike">Seruduk<small>tahan, lalu lepas</small></button>` +
+      `</div>`
+    );
+  }
+  /* count: 0 for a spectator, 2 for two players on one phone. */
+  function buildPads(count) {
+    const container = $("pads");
+    container.className = count === 2 ? "two-player" : "";
+    container.innerHTML =
+      count === 0
+        ? `<p id="spectating">Kamu menonton laga ini</p>`
+        : Array.from({ length: count }, (_, i) =>
+            padHtml(i, count === 2 ? i : controls[0].ramIndex),
+          ).join("");
+    game.pads = [...container.querySelectorAll(".pad")].map((el) => ({
+      skill: el.querySelector(".skill"),
+      guard: el.querySelector(".guard"),
+      strike: el.querySelector(".strike"),
+      skillLabel: el.querySelector(".skill small"),
+      shown: {}, // values currently in the DOM
+    }));
+    releaseHeldInputs();
+  }
+  function handleAction(padIndex, action, isDown) {
+    const { match } = game;
+    const { input, ramIndex } = controls[padIndex];
+    const pad = game.pads && game.pads[padIndex];
+    if (!match || game.screen !== "match" || !pad) return;
+    const ram = match.rams[ramIndex];
+    const isFighting = match.phase === "fight";
+    pad[action].classList.toggle("pressed", isDown);
+    if (action === "strike") {
+      if (isDown) {
+        input.charge = true;
+      } else if (input.charge) {
+        input.charge = false;
+        if (isFighting && ram.state === "charge" && ram.chargeTicks > 0) {
+          input.power = Math.round(Sim.chargePower(ram.chargeTicks, ram.id) * 10) / 10;
+          input.attackCount++;
+        } else if (isFighting && ram.state === "idle") {
+          input.power = 8;
+          input.attackCount++;
+        }
       }
+    } else if (action === "guard") {
+      input.guard = isDown;
+    } else if (isDown && isFighting && ram.mp >= 100) {
+      input.skillCount++;
     }
-    if (G.S && G.S.rd !== rdAkhir) { rdAkhir = G.S.rd; if (rdAkhir > 1 && G.mode !== "demo") teriak(G.S.w[0] === 1 && G.S.w[1] === 1 ? "Penentuan" : "Ronde " + rdAkhir, 1.3); }
-    if (G.S && G.S.ph === "ready" && G.S.t === 2) G.pal = Math.min(2, G.S.rd - 1);
+    sendInput(true);
   }
-  function tampilHasil() {
-    const S = G.S, R = G.rekap;
-    $("jdHasil").textContent = G.nama[S.wn] + " menang " + S.w[S.wn] + " lawan " + S.w[1 - S.wn];
-    const b = (a, n, c) => `<tr><td>${a}</td><td>${n}</td><td>${c}</td></tr>`;
-    $("rekap").innerHTML = b(esc(G.nama[0]), "", esc(G.nama[1])) + b(R[0].luka, "Total kerusakan", R[1].luka) + b(R[0].mantap, "Seruduk Mantap", R[1].mantap) + b(R[0].pas, "Tangkis pas", R[1].pas) + b(R[0].skill, "Skill dipakai", R[1].skill);
-    buka("hasil");
+  const activePointers = new Map(); // pointerId -> [pad index, action]
+  $("pads").addEventListener("pointerdown", (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    e.preventDefault();
+    GameAudio.unlock();
+    const padIndex = +button.parentElement.dataset.player;
+    const { action } = button.dataset;
+    activePointers.set(e.pointerId, [padIndex, action]);
+    try {
+      button.setPointerCapture(e.pointerId);
+    } catch (error) {}
+    handleAction(padIndex, action, true);
+  });
+  function releasePointer(e) {
+    const held = activePointers.get(e.pointerId);
+    if (!held) return;
+    activePointers.delete(e.pointerId);
+    handleAction(held[0], held[1], false);
   }
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((type) =>
+    $("pads").addEventListener(type, releasePointer),
+  );
+  $("pads").addEventListener("contextmenu", (e) => e.preventDefault());
+  $("pads").addEventListener("touchstart", (e) => e.preventDefault(), { passive: false });
 
-  /* ---------- menggambar ---------- */
-  function pose(i, dt) {
-    const S = G.S, r = S.r[i], v = V[i], d = i ? -1 : 1, C = RAMS[r.id], k = q => 1 - Math.pow(1 - q, dt * 60);
-    const lama = v.x; v.x += (r.x - v.x) * k(r.st === "dash" ? 0.6 : 0.4);
-    const maju = (v.x - lama) * d;
-    if (v.st !== r.st) {
-      if (G.mode !== "demo" && r.st === "dash" && waktu - v.bunyi > 0.3) { v.bunyi = waktu; Suara.putar("lari"); }
-      v.st = r.st;
-    }
-    let amp = Math.min(1, Math.abs(maju) / Math.max(dt, 0.004) / 5.5), kep = 0.08, lean = 0, mata = "biasa", buka = 0, sx = 1, sy = 1 + Math.sin(waktu * 3 + i) * 0.012, ko = 0, y = 0;
-    const gz = r.st === "charge" ? M.gauge(r.c, r.id) : 0;
-    switch (r.st) {
-      case "charge": kep = 0.25 + gz / 260; lean = 0.04 + gz / 100 * 0.2; mata = "marah"; amp = Math.max(amp * 0.7, 0.12); if (gz > 88 && !kurang.matches) y = Math.random() * 3; if (Math.random() < dt * 9) percik(v.x - d * 0.6, 0.05, 1, "debu", 0.9, 0.16); break;
-      case "guard": kep = 0.95; lean = -0.05; sx = 1.05; sy = 0.95; mata = "marah"; amp = 0; break;
-      case "dash": { const naik = r.tm < (r.kd ? 4 : 9); kep = naik ? 0.4 : 1; lean = naik ? 0.38 : -0.05; mata = "marah"; amp = naik ? 0.2 : 1; if (!naik && Math.random() < dt * 26) percik(v.x - d * 0.7, 0.05, 1, "debu", 1.2, 0.2); if (r.kd === "guntur" && Math.random() < dt * 40) percik(v.x - d * 0.4, 1 + Math.random(), 1, "#fff27a", 1.4, 0.1); break; }
-      case "hurt": mata = "sakit"; buka = 0.8; lean = 0.26 * Math.max(0, 1 - r.tm / 24); kep = 0; amp = 0.1; break;
-      case "stun": mata = "pusing"; kep = 0.35 + Math.sin(waktu * 6) * 0.14; lean = Math.sin(waktu * 5) * 0.05; amp = 0; break;
-      case "cast": lean = 0.5 * Math.min(1, r.tm / 8); buka = 1; mata = "marah"; amp = 0.1; sx = 1.04; if (Math.random() < dt * 40) percik(v.x + (Math.random() - 0.5) * 2, 0.2, 1, "#ffcf1f", 1.8, 0.09); break;
-      case "ko": ko = Math.min(1, r.tm / 20); mata = "ko"; amp = 0; y = Math.sin(Math.min(1, r.tm / 20) * Math.PI) * 60; break;
-      case "win": mata = "senang"; buka = 0.5 + Math.sin(waktu * 9) * 0.4; y = Math.abs(Math.sin(waktu * 6)) * 34; sy = 1 + Math.sin(waktu * 12) * 0.04; kep = 0; break;
-    }
-    if (r.fz) amp = 0;
-    v.amp += (amp - v.amp) * k(0.3); v.kep += (kep - v.kep) * k(0.35); v.lean += (lean - v.lean) * k(0.35);
-    v.ph += maju * 4.2 / Math.max(0.6, v.amp) + (r.st === "ko" ? 0 : 0); v.kilat = Math.max(0, v.kilat - dt);
-    return { r, v, d, C, gz, p: { t: waktu + i * 1.7, ph: v.ph, amp: v.amp, kep: v.kep, lean: v.lean, sx, sy, mata, buka, ko, baja: r.bf > 0 }, y };
-  }
-  const X = x => cam.cx + (x - cam.x) * cam.u, Y = y => cam.gy - y * cam.u;
-  function hurufBesar(s, x, y, z, c, miring) {
-    g.save(); g.translate(x, y); if (miring) g.rotate(miring);
-    g.font = `400 ${z}px "Rammetto One","Baloo 2",sans-serif`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
-    const w = g.measureText(s).width / 2 + 8; if (x - w < 0) g.translate(w - x, 0); else if (x + w > W) g.translate(W - w - x, 0);
-    g.lineWidth = Math.max(4, z * 0.26); g.strokeStyle = D.INK; g.strokeText(s, 0, z * 0.05); g.fillStyle = c; g.fillText(s, 0, 0); g.restore();
-  }
-  function bayang(x, l) { g.fillStyle = "rgba(43,20,32,.24)"; g.beginPath(); g.ellipse(X(x), cam.gy + 2, cam.u * l, cam.u * 0.13, 0, 0, 7); g.fill(); }
-  function satu(look, x, d, p, y, skala) {
-    g.save(); g.translate(X(x), cam.gy - y * cam.u / 100); const k = cam.u / 100 * (skala || 1); g.scale(d * k, k); D.domba(g, look, p); g.restore();
-  }
-
-  function gambar(dt) {
-    const S = G.S, tengah = (bebas.l + bebas.r) / 2, lebar = bebas.r - bebas.l;
-    // kamera
-    let tx = 0, tu, gy = bebas.b - Math.max(20, H * 0.035);
-    if (S) {
-      const a = S.r[0].x, b = S.r[1].x; tx = (a + b) / 2; tu = Math.min(lebar / (b - a + 2.85), gy / 4.6, 170);
-      if (G.layar === "laga") gy -= Math.min(26, H * 0.02);
-      if (G.layar === "menu") gy = bebas.b - 24;
-    } else { const n = (G.pajang || []).length; tu = Math.min(lebar / (n > 1 ? 7 : 3.7), gy / 3.1, 190); }
-    const k = 1 - Math.pow(0.0009, dt), kg = 1 - Math.pow(0.00001, dt);
-    if (cam.siap) { cam.x += (tx - cam.x) * k; cam.u += (tu - cam.u) * k; cam.cx += (tengah - cam.cx) * kg; cam.gy += (gy - cam.gy) * kg; if (Math.abs(gy - cam.gy) < 0.5) cam.gy = gy; }
-    else { cam.x = tx; cam.u = tu; cam.cx = tengah; cam.gy = gy; cam.siap = 1; }
-    cam.goyang *= Math.pow(0.002, dt); ramai += ((S && S.ph === "ko" ? 0.8 : 0.12) - ramai) * Math.min(1, dt * 1.2);
-    g.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const go = cam.goyang * cam.u * 0.5; if (go > 0.3) g.translate((Math.random() - 0.5) * go, (Math.random() - 0.5) * go);
-    D.arena(g, W, H, S ? G.pal : 0, cam, waktu, clamp(ramai, 0, 1), dpr, M.PAGAR);
-
-    if (!S) {
-      const L = G.pajang || [], n = L.length; salam = Math.max(0, salam - dt * 1.6);
-      L.forEach((l, i) => {
-        const x = n > 1 ? (i ? 1.75 : -1.75) : -0.12, d = i ? -1 : 1, e = Math.sin(salam * Math.PI);
-        bayang(x, 1); satu(l, x + (n > 1 ? 0 : e * 0.4), d, { t: waktu + i, kep: 0.06 + e * 0.9, lean: 0, amp: 0, mata: e > 0.3 ? "marah" : "biasa", buka: e > 0.3 ? 0.8 : 0, sy: 1 + Math.sin(waktu * 3 + i) * 0.012 }, 0);
-      });
+  const KEY_BINDINGS = {
+    KeyA: [0, "guard"],
+    KeyS: [0, "strike"],
+    KeyD: [0, "skill"],
+    KeyJ: [1, "guard"],
+    KeyK: [1, "strike"],
+    KeyL: [1, "skill"],
+    Space: [0, "strike"],
+  };
+  function handleKey(e, isDown) {
+    if (e.target.tagName === "INPUT" || game.screen !== "match") return;
+    if (e.repeat || e.ctrlKey || e.metaKey) return;
+    if (e.code === "Escape" && isDown) {
+      setPauseOpen(true);
       return;
     }
-    const Q = [pose(0, dt), pose(1, dt)];
-    Q.forEach(q => bayang(q.v.x, q.y ? 0.85 : 1.02));
-    const depan = Q[1].r.st === "dash" ? [0, 1] : [1, 0];
-    depan.forEach(i => {
-      const q = Q[i];
-      if (q.r.st === "dash" && q.r.vx > 0.12 && !kurang.matches) { g.globalAlpha = 0.22; satu(G.looks[i], q.v.x - q.d * 0.55, q.d, q.p, q.y); g.globalAlpha = 1; }
-      satu(G.looks[i], q.v.x, q.d, q.p, q.y);
-      if (q.v.kilat > 0) { g.globalAlpha = q.v.kilat * 2.4; g.fillStyle = "#fff"; g.beginPath(); g.arc(X(q.v.x + q.d * 0.7), Y(1.2), cam.u * 0.95, 0, 7); g.fill(); g.globalAlpha = 1; }
-      if (q.r.st === "guard") {
-        const pas = q.r.tm <= 13; g.lineCap = "round"; g.lineWidth = cam.u * 0.12; g.strokeStyle = pas ? "#8df0ff" : "rgba(255,255,255,.85)";
-        g.beginPath(); g.arc(X(q.v.x + q.d * 0.35), Y(1), cam.u * 1.25, q.d > 0 ? -0.75 : Math.PI - 0.75, q.d > 0 ? 0.75 : Math.PI + 0.75); g.stroke();
-      }
-      if (q.r.st === "stun") for (let s = 0; s < 4; s++) { const a = waktu * 5 + s * 1.57; hurufBesar("★", X(q.v.x + q.d * 0.7 + Math.cos(a) * 0.55), Y(2.25 + Math.sin(a) * 0.16), cam.u * 0.3, "#ffcf1f"); }
+    const binding = KEY_BINDINGS[e.code];
+    if (!binding) return;
+    e.preventDefault();
+    GameAudio.unlock();
+    handleAction(game.mode === "local" ? binding[0] : 0, binding[1], isDown);
+  }
+  addEventListener("keydown", (e) => handleKey(e, true));
+  addEventListener("keyup", (e) => handleKey(e, false));
+  addEventListener("blur", () => {
+    activePointers.clear();
+    releaseHeldInputs();
+    sendInput(true);
+  });
+
+  /* An online match keeps running behind the pause dialog. */
+  function setPauseOpen(isOpen) {
+    $("pause").hidden = !isOpen;
+    game.paused = isOpen && game.mode !== "online";
+  }
+  onTap("pause-button", () => setPauseOpen(true));
+  onTap("resume-button", () => setPauseOpen(false));
+  onTap("quit-button", () => {
+    if (game.mode === "online") leavePen();
+    else openScreen("menu");
+  });
+  onTap("cpu-button", () => openSelect("cpu"));
+  onTap("local-button", () => openSelect("local"));
+  onTap("online-button", () => openSelect("online"));
+  onTap("help-button", () => {
+    $("help").hidden = false;
+  });
+  onTap("help-close-button", () => {
+    $("help").hidden = true;
+  });
+  onTap("rematch-button", () => startMatch(game.mode));
+  onTap("results-change-ram-button", () => openSelect(game.mode));
+  onTap("results-menu-button", () => openScreen("menu"));
+  onTap("online-back-button", () => openScreen("menu"));
+
+  function renderSoundButton() {
+    const waves = GameAudio.enabled
+      ? '<path d="M17 9q2 3 0 6M20 6q4 6 0 12"/>'
+      : '<path d="m17 9 5 6M22 9l-5 6"/>';
+    $("sound-button").innerHTML =
+      `<svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/>${waves}</svg>`;
+    $("sound-button").setAttribute(
+      "aria-label",
+      GameAudio.enabled ? "Matikan suara" : "Nyalakan suara",
+    );
+  }
+  $("sound-button").addEventListener("click", () => {
+    GameAudio.unlock();
+    GameAudio.toggle();
+    renderSoundButton();
+  });
+  renderSoundButton();
+  addEventListener("pointerdown", () => GameAudio.unlock(), true);
+
+  /* ---------- scoreboard ---------- */
+  const hudSides = [...document.querySelectorAll("#hud .side")].map((el) => ({
+    name: el.querySelector("span"),
+    pips: el.querySelectorAll(".pip i"),
+    trailingHealth: el.querySelector("u"),
+    health: el.querySelector(".health b"),
+    stamina: el.querySelector(".meter b"),
+    skill: el.querySelector(".skill-meter b"),
+    shown: {}, // values currently in the DOM
+  }));
+  function renderHudNames() {
+    hudSides.forEach((side, i) => {
+      side.name.textContent = game.names[i];
     });
-    // pengukur power di atas domba yang sedang ancang-ancang
-    Q.forEach(q => {
-      if (q.r.st !== "charge" || q.r.c < 2) return;
-      const w = cam.u * 1.9, h = cam.u * 0.26, x = clamp(X(q.v.x) - w / 2, 6, W - w - 6), y = Y(2.62), z = M.MANTAP / 100;
-      g.fillStyle = D.INK; g.beginPath(); g.roundRect ? g.roundRect(x - 4, y - 4, w + 8, h + 8, h / 2 + 4) : g.rect(x - 4, y - 4, w + 8, h + 8); g.fill();
-      g.fillStyle = "#6a4a52"; g.fillRect(x, y, w, h); g.fillStyle = "#fff"; g.fillRect(x + w * z, y, w * (1 - z), h);
-      g.fillStyle = q.gz >= M.MANTAP ? "#1f9e55" : D.mix("#ffcf1f", "#e3263a", Math.round(q.gz / 10) / 10); g.fillRect(x, y, w * q.gz / 100, h);
-    });
-    // penanda domba milikmu
-    if (G.aku >= 0 && G.mode !== "demo" && (S.ph === "ready" || (S.ph === "fight" && S.clk > M.RONDE - 180))) { const v = V[G.aku]; hurufBesar("Kamu", X(v.x), Y(2.75) + Math.sin(waktu * 6) * 4 - (S.r[G.aku].st === "charge" ? cam.u * 0.6 : 0), 20, "#ffcf1f"); }
-    for (let i = debu.length - 1; i >= 0; i--) {
-      const p = debu[i]; p.l += dt; if (p.l > p.L) { debu.splice(i, 1); continue; }
-      p.x += p.vx * dt; p.y = Math.max(0, p.y + p.vy * dt); p.vy -= p.g * dt; const q = 1 - p.l / p.L, d = p.c === "debu";
-      g.globalAlpha = d ? q * 0.6 : 1; g.fillStyle = d ? "#fbe3c2" : p.c; g.beginPath(); g.arc(X(p.x), Y(p.y), Math.max(0.5, p.r * cam.u * (d ? 1.5 - q * 0.6 : q)), 0, 7); g.fill();
-      if (!d && p.r > 0.09) { g.lineWidth = 2; g.strokeStyle = D.INK; g.stroke(); }
+  }
+  function setBar(side, key, ratio) {
+    const value = Math.round(clamp(ratio, 0, 1) * 500) / 500;
+    if (side.shown[key] === value) return;
+    side.shown[key] = value;
+    side[key].style.transform = `scaleX(${value})`;
+  }
+  function renderPad(pad, ram) {
+    const { shown } = pad;
+    const power = ram.state === "charge" ? Math.round(Sim.chargePower(ram.chargeTicks, ram.id)) : 0;
+    const mp = Math.floor(ram.mp);
+    if (shown.power !== power) {
+      shown.power = power;
+      pad.strike.style.setProperty("--power", power);
+      pad.strike.classList.toggle("strong", power >= Sim.STRONG_POWER);
     }
-    g.globalAlpha = 1;
-    for (let i = kata.length - 1; i >= 0; i--) {
-      const p = kata[i]; p.l += dt; if (p.l > 1) { kata.splice(i, 1); continue; }
-      const b = p.l < 0.12 ? 0.6 + p.l * 5 : p.l < 0.2 ? 1.2 - (p.l - 0.12) * 2.5 : 1; g.globalAlpha = p.l > 0.75 ? (1 - p.l) * 4 : 1;
-      hurufBesar(p.s, X(p.x), Y(p.y + p.l * 0.5), clamp(p.z * 46, 17, 46) * b, p.c, -0.05);
+    if (shown.mp !== mp) {
+      shown.mp = mp;
+      pad.skill.style.setProperty("--mp", mp);
+      pad.skill.classList.toggle("full", mp >= 100);
+      pad.skillLabel.textContent = mp >= 100 ? RAMS[ram.id].skill : mp + "%";
     }
-    g.globalAlpha = 1;
-    if (G.layar === "laga") hud(dt);
   }
-
-  /* ---------- main online ----------
-     Tiap HP hanya mengirim keadaannya sendiri (presence). Satu orang di kandang
-     menjadi tuan rumah: ia menghitung laga dan membagikan hasilnya 20 kali per detik.
-     HP lain menebak ke depan memakai aturan yang sama supaya tombol terasa langsung. */
-  const Net = { room: null, st: "cari", me: "", peers: [], ada: new Map(), rm: null, j: 0, hs: null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kirimSt: 0, kunci: "", mulai: Date.now(), kabar: "" };
-  const kirim = p => { if (Net.room) Net.room.presence(p).catch(() => { }); };
-  const KANDANG = ["Mawar", "Melati", "Kenanga", "Cempaka", "Dahlia", "Anggrek", "Kamboja", "Flamboyan", "Teratai", "Bougenvil"];
-
-  function orang(p) {
-    const q = p.presence || {}, num = v => typeof v === "number" && isFinite(v) ? v : null;
-    return { id: p.peer, nama: rapiNama(q.n) || "Tamu", look: rapiLook(q.l), rm: typeof q.rm === "string" && /^[A-Za-z]{3,12} \d{2}$/.test(q.rm) ? q.rm : null, j: num(q.j) || 0, hs: num(q.hs), rd: num(q.rd) || 0, in: q.in, st: q.st };
-  }
-  const kirimDiri = () => kirim({ n: Aku.nama || "Tamu", l: { ...Aku.look } });
-  const warga = () => [...Net.ada.values()].filter(o => o.rm && o.rm === Net.rm).sort((a, b) => a.j - b.j || (a.id < b.id ? -1 : 1));
-  const tuan = L => L.filter(o => o.hs != null).sort((a, b) => a.hs - b.hs || (a.id < b.id ? -1 : 1))[0];
-
-  function netPeers(peers) {
-    Net.peers = peers;
-    for (const p of peers) { if (p.kind === "agent") continue; if (p.sameTab) Net.me = p.peer; const l = Net.ada.get(p.peer); if (!l || l.src !== p) Net.ada.set(p.peer, Object.assign(orang(p), { src: p, seen: Date.now() })); }
-    if (G.layar === "online") netLayar();
-  }
-  async function netMulai() {
-    const c = window.claude; if (!c || !c.use) { Net.st = "tidak"; netLayar(); return; }
-    let room = null; try { room = await c.use("room"); } catch (e) { }
-    if (!room) { Net.st = "tidak"; netLayar(); return; }
-    Net.room = room;
-    const putus = () => { Net.st = "tidak"; netLayar(); if (Net.rm) { Net.kabar = "Sambungan terputus."; if (G.mode === "online") keluarRuang(); } };
-    room.onPeers(ch => { if (Net.st === "cari") Net.st = "ok"; netPeers(ch.peers); }, putus);
-    kirimDiri();
-  }
-
-  function netLayar() {
-    if (G.layar !== "online") return;
-    const siap = Net.st === "ok", R = new Map(), lama = Date.now() - Net.mulai > 9000;
-    if (siap) for (const o of Net.ada.values()) if (o.rm) { if (!R.has(o.rm)) R.set(o.rm, []); R.get(o.rm).push(o); }
-    const luar = [...Net.ada.values()].filter(o => o.id !== Net.me && !o.rm && o.src.presence.n).length;
-    const kabar = Net.kabar ? Net.kabar + " " : "";
-    $("netInfo").textContent = kabar + (siap ? (R.size ? "Pilih kandang yang sudah buka, atau buka sendiri." : luar ? `${luar} teman sedang membuka halaman ini. Buka kandang, lalu minta mereka masuk.` : "Belum ada kandang yang buka. Buka kandang, lalu ajak teman masuk dari HP mereka.")
-      : Net.st === "tidak" ? "Online tidak tersambung di sini. Masuk dulu ke akun Claude. Lalu minta pemilik halaman mengundang akunmu dengan akses lebih dari sekadar melihat. Main berdua di satu HP tetap bisa."
-        : lama ? "Masih menyambungkan. Pastikan kamu sudah masuk ke akun Claude dan sinyal bagus." : "Menyambungkan…");
-    $("bBuat").disabled = !siap;
-    const kunci = JSON.stringify([...R].map(([n, L]) => [n, L.map(o => [o.nama, o.look])]));
-    if (kunci === Net.kunci) return; Net.kunci = kunci;
-    $("kandang").replaceChildren(...[...R].slice(0, 12).map(([n, L]) => {
-      L.sort((a, b) => a.j - b.j);
-      const b = document.createElement("button"); b.className = "kartu";
-      b.innerHTML = `<canvas></canvas><div><b>${esc(L[0].nama)}</b>Kandang ${esc(n)}, ${L.length} orang</div><em class="ya">Masuk</em>`;
-      lukisKecil(b.firstChild, L[0].look); b.addEventListener("click", () => { Suara.bangun(); Suara.putar("klik"); masukRuang(n, false); }); return b;
-    }));
-  }
-  function masukRuang(n, buat) {
-    Object.assign(Net, { rm: n, j: Date.now(), hs: buat ? Date.now() : null, rd: 0, R: null, sepi: 0, st0: null, m: -1, role: -1, off: null, kabar: "" });
-    kirimDiri(); kirim({ rm: n, j: Net.j, hs: Net.hs, rd: 0, st: null, in: null });
-    G.mode = "online"; G.S = null; G.kunciRuang = ""; G.pajang = [Aku.look]; buka("ruang");
-  }
-  function keluarRuang() {
-    kirim({ rm: null, hs: null, st: null, in: null, rd: 0 });
-    Net.rm = null; Net.R = null; Net.hs = null; Net.kunci = ""; G.mode = "demo"; G.S = null; buka("online");
-  }
-  ketuk("bBuat", () => { const ada = new Set([...Net.ada.values()].map(o => o.rm)); let n; do n = KANDANG[acak(10)] + " " + (10 + acak(90)); while (ada.has(n)); masukRuang(n, true); });
-  ketuk("bKeluarRuang", keluarRuang);
-  ketuk("bGanti", () => { Net.rd = 0; kirim({ rd: 0 }); bukaPilih("ruang"); });
-  ketuk("bSiap", () => { const st = Net.st0; if (!st) return; Net.rd = Net.rd === st.m + 1 ? 0 : st.m + 1; kirim({ rd: Net.rd }); G.kunciRuang = ""; });
-
-  /* Tuan rumah: antrean, mulai, dan akhir laga. */
-  function urusTuan(L) {
-    const R = Net.R || (Net.R = { m: 0, q: [], pl: null, on: false, win: {}, last: null, ct: "", of: [null, null], k: [null, null] });
-    const ada = id => L.some(o => o.id === id), cari = id => L.find(o => o.id === id);
-    R.q = R.q.filter(ada).concat(L.map(o => o.id).filter(id => !R.q.includes(id)));
-    if (R.on) {
-      if (!R.pl.every(ada)) { R.on = false; R.last = null; R.ct = "Lawan keluar dari kandang."; }
-      else if (G.S && G.S.ph === "over" && G.S.t > 110) {
-        const w = G.S.wn, a = R.pl[w], b = R.pl[1 - w];
-        R.on = false; R.ct = ""; R.last = [a, cari(a).nama, G.S.w[w], G.S.w[1 - w]]; R.win[a] = (R.win[a] || 0) + 1;
-        if (R.q.length > 2) R.q = [a, ...R.q.filter(x => x !== a && x !== b), b];
+  function renderHud(dt) {
+    const { match } = game;
+    hudSides.forEach((side, i) => {
+      const ram = match.rams[i];
+      const view = views[i];
+      const health = ram.hp / RAMS[ram.id].hp;
+      view.hp =
+        view.hp < health ? health : view.hp - Math.max(0, view.hp - health) * Math.min(1, dt * 2.4);
+      setBar(side, "health", health);
+      setBar(side, "trailingHealth", view.hp);
+      setBar(side, "stamina", ram.stamina / 100);
+      setBar(side, "skill", ram.mp / 100);
+      const wins = match.wins[i];
+      if (side.shown.wins !== wins) {
+        side.shown.wins = wins;
+        side.pips.forEach((pip, j) => pip.classList.toggle("won", j < wins));
       }
-    } else if (R.q.length >= 2 && [0, 1].every(i => cari(R.q[i]).rd === R.m + 1)) {
-      R.m++; R.pl = R.q.slice(0, 2); R.on = true; R.of = [null, null]; R.k = [null, null];
-      R.lk = R.pl.map(id => cari(id).look); R.nm = R.pl.map(id => cari(id).nama);
-      R.S = M.newMatch(R.lk.map(l => l.r)); 
+    });
+    const seconds = String(Math.ceil(match.clock / 60));
+    if ($("clock").textContent !== seconds) $("clock").textContent = seconds;
+    (game.pads || []).forEach((pad, i) => renderPad(pad, match.rams[controls[i].ramIndex]));
+  }
+
+  /* ---------- match events become effects ---------- */
+  const DUST = "dust"; // particle "color" that is drawn as a soft puff
+  const CAST_BLEAT_PITCHES = [400, 250, 520, 440, 330, 620];
+
+  function burst(x, y, count, color, force, radius) {
+    if (reducedMotion.matches) count = Math.min(count, 4);
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * 6.28;
+      const speed = force * (0.3 + Math.random());
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed + force * 0.4,
+        gravity: color === DUST ? 1 : 7,
+        age: 0,
+        lifespan: 0.35 + Math.random() * 0.4,
+        radius: radius * (0.5 + Math.random()),
+        color,
+      });
     }
-    const win = {}; R.q.forEach(id => { if (R.win[id]) win[id] = R.win[id]; });
-    return { m: R.m, q: R.q.slice(0, 24), pl: R.pl, on: R.on, win, last: R.last, ct: R.ct, lk: R.lk, nm: R.nm, of: R.of };
+    if (particles.length > 240) particles.splice(0, particles.length - 240);
   }
-  function masukanDari(id, i) {
-    const R = Net.R; if (id === Net.me) return Ctl[0].inp;
-    const o = Net.ada.get(id), q = o && o.in; if (!q || typeof q !== "object" || q.m !== R.m) return R["i" + i] || (R["i" + i] = M.INP());
-    if (typeof q.k === "number" && q.k !== R.k[i]) { R.k[i] = q.k; const b = G.S.tk - q.k; R.of[i] = R.of[i] == null || Math.abs(R.of[i] - b) > 30 ? b : R.of[i] * 0.8 + b * 0.2; }
-    return R["i" + i] = { c: !!q.c, g: !!q.g, a: +q.a || 0, p: clamp(+q.p || 0, 0, 100), s: +q.s || 0 };
+  function floatText(text, x, y, color, size) {
+    floatingTexts.push({ text, x, y, color, size, age: 0 });
+    if (floatingTexts.length > 7) floatingTexts.shift();
   }
+  function shakeCamera(amount) {
+    if (!reducedMotion.matches) camera.shake = Math.max(camera.shake, amount);
+  }
+  function vibrate(ms) {
+    if (game.mode === "demo") return;
+    try {
+      navigator.vibrate && navigator.vibrate(ms);
+    } catch (e) {}
+  }
+  function handleEvent(event) {
+    const { match, recap } = game;
+    const { x, power, damage, ram: ramIndex } = event;
+    const isReal = game.mode !== "demo"; // the menu demo is silent
+    const hasRam = ramIndex >= 0;
+    const attackerIndex = 1 - ramIndex;
+    const ramX = hasRam && match.rams[ramIndex] ? match.rams[ramIndex].x : 0;
+    const outward = ramIndex ? 1 : -1; // direction towards the ram's own fence
+    const woolColor = hasRam ? Renderer.WOOLS[game.looks[ramIndex].wool].color : "#fff";
+    const playSound = (name, strength) => isReal && GameAudio.play(name, strength);
+    const record = (i, key, amount) => {
+      if (recap && recap[i]) recap[i][key] += amount;
+    };
 
-  let inTerakhir = 0;
-  function netInput(segera) {
-    if (G.mode !== "online" || !Net.st0 || !Net.st0.on || Net.role < 0) return;
-    if (!segera && G.tick - inTerakhir < 6) return;
-    inTerakhir = G.tick; const q = Ctl[0].inp;
-    kirim({ in: { m: Net.m, k: G.tick, c: q.c, g: q.g, a: q.a, p: q.p, s: q.s } });
-  }
-
-  /* Semua orang di kandang menampilkan laga dari data tuan rumah. */
-  function mulaiOnline(st) {
-    Net.m = st.m; Net.role = st.pl.indexOf(Net.me); Net.off = null;
-    G.mode = "online"; G.looks = st.lk.map(rapiLook); G.nama = st.nm.map(n => rapiNama(n) || "Tamu"); G.aku = Net.role;
-    Ctl[0].idx = Math.max(0, Net.role); G.hist = []; rdAkhir = 1;
-    siapkan(G.looks.map(l => l.r)); if (Net.R && Net.hs != null) G.S = Net.R.S;
-    pasangPad(Net.role < 0 ? 0 : 1); hudNama(); buka("laga"); teriak("Ronde 1", 1.3); netInput(true);
-  }
-  const lawanInp = (st, i) => {
-    const id = st.pl[i], o = Net.ada.get(id), q = o && o.in, r = G.S.r[i];
-    if (!q || q.m !== st.m) return { c: false, g: false, a: r.la, p: 0, s: r.ls };
-    return { c: !!q.c, g: !!q.g, a: +q.a || 0, p: clamp(+q.p || 0, 0, 100), s: +q.s || 0 };
-  };
-  function terimaLaga(st) {
-    if (!st.S || !Array.isArray(st.S.r) || st.S.r.length !== 2) return;
-    const S = M.unpack(st.S);
-    S.r.forEach((r, i) => { r.id = G.looks[i].r; });
-    G.S = S; bacaKejadian();
-    if (Net.role >= 0 && st.of && typeof st.of[Net.role] === "number") {
-      const n = clamp(Math.round(G.tick - (S.tk - st.of[Net.role])), 0, 36);
-      for (let k = G.tick - n + 1; k <= G.tick; k++) langkahTebak(st, k);
+    switch (event.kind) {
+      case "go":
+        game.paletteIndex = Math.min(2, match.round - 1);
+        if (isReal) announce("Adu!", 0.8);
+        playSound("gong");
+        crowdExcitement = 1;
+        break;
+      case "hit":
+      case "clash":
+      case "guardBreak":
+        burst(x, 1.15, 10 + power / 6, "#fff6c9", 3 + power / 28, 0.07);
+        burst(ramX, 1.2, 8 + power / 9, woolColor, 3, 0.13);
+        burst(x, 0.1, 8, DUST, 2, 0.22);
+        floatText("-" + damage, ramX + outward * 0.2, 2.5, "#fff", 0.5 + damage / 60);
+        if (event.kind === "guardBreak") {
+          floatText("Jebol!", x, 3.1, "#ffcf1f", 0.55);
+        } else if (event.strong) {
+          floatText("Mantap!", x, 3.1, "#ffcf1f", 0.66);
+          record(attackerIndex, "strongStrikes", 1);
+        } else if (event.kind === "clash") {
+          floatText("Kalah power", ramX, 3.05, "#ffcf1f", 0.4);
+        }
+        shakeCamera(0.08 + power / 420);
+        playSound("impact", power / 100);
+        if (event.strong) playSound("cheer");
+        crowdExcitement = 1;
+        views[ramIndex].flash = 0.18;
+        record(attackerIndex, "damage", damage);
+        vibrate(event.strong ? 60 : 25);
+        break;
+      case "tie":
+        burst(x, 1.2, 22, "#fff6c9", 5, 0.08);
+        burst(x, 0.1, 10, DUST, 2.4, 0.22);
+        floatText("Seimbang!", x, 3, "#fff", 0.55);
+        shakeCamera(0.24);
+        playSound("impact", 0.8);
+        crowdExcitement = 1;
+        vibrate(40);
+        break;
+      case "block":
+        burst(x, 1.2, 8, "#cfe9ff", 3, 0.07);
+        floatText("Tangkis", ramX, 2.7, "#cfe9ff", 0.42);
+        if (damage) floatText("-" + damage, ramX + outward * 0.4, 2.2, "#fff", 0.4);
+        playSound("block");
+        shakeCamera(0.08);
+        record(attackerIndex, "damage", damage);
+        break;
+      case "perfectBlock":
+        burst(x, 1.4, 20, "#8df0ff", 5, 0.09);
+        floatText("Tangkis pas!", x, 3.1, "#8df0ff", 0.58);
+        playSound("perfectBlock");
+        shakeCamera(0.12);
+        crowdExcitement = 1;
+        record(attackerIndex, "perfectBlocks", 1); // the affected ram is the one that got blocked
+        vibrate(30);
+        break;
+      case "wall":
+        burst(ramX + outward * 1.1, 1.1, 12, "#e2be55", 4, 0.1);
+        floatText("Mentok pagar -" + damage, ramX * 0.86, 2.15, "#fff", 0.38);
+        playSound("wall");
+        shakeCamera(0.14);
+        record(attackerIndex, "damage", damage);
+        break;
+      case "cast": {
+        const ramId = match.rams[ramIndex].id;
+        if (isReal) announce(RAMS[ramId].skill, 1);
+        playSound("skill");
+        if (isReal) GameAudio.bleat(CAST_BLEAT_PITCHES[ramId], 0.5, 0.4);
+        record(ramIndex, "skills", 1);
+        break;
+      }
+      case "quake":
+        for (let i = -4; i <= 4; i++) burst(i, 0.05, 5, DUST, 2.6, 0.26);
+        floatText("-" + damage, ramX, 2.5, "#fff", 0.55);
+        shakeCamera(0.5);
+        playSound("quake");
+        crowdExcitement = 1;
+        record(attackerIndex, "damage", damage);
+        vibrate(120);
+        break;
+      case "bleat":
+        if (isReal) GameAudio.bleat(560, 1, 0.75);
+        floatText("Embeee!", -ramX * 0.6, 3, "#ffcf1f", 0.8);
+        floatText("-" + damage, ramX, 2.5, "#fff", 0.55);
+        shakeCamera(0.3);
+        crowdExcitement = 1;
+        record(attackerIndex, "damage", damage);
+        break;
+      case "heal":
+        burst(ramX, 1.3, 22, "#7be08d", 3, 0.1);
+        floatText("Segar!", ramX, 2.8, "#9cf5ab", 0.55);
+        playSound("heal");
+        break;
+      case "armor":
+        burst(ramX, 1.3, 20, "#dff3ff", 4, 0.08);
+        floatText("Kebal!", ramX, 2.8, "#dff3ff", 0.55);
+        playSound("armor");
+        break;
+      case "reflect":
+        floatText("Pantul -" + damage, ramX, 2.9, "#dff3ff", 0.45);
+        playSound("armor");
+        views[ramIndex].flash = 0.15;
+        break;
+      case "timeUp":
+        if (isReal) announce("Waktu habis!", 1.2);
+        break;
+      case "ko":
+        if (isReal) {
+          if (hasRam && match.rams[ramIndex].hp <= 0) announce("Keok!", 1.6);
+          GameAudio.bleat(300, 1.1, 0.4);
+        }
+        playSound("cheer");
+        shakeCamera(0.35);
+        crowdExcitement = 1.2;
+        vibrate(150);
+        break;
     }
   }
-  function langkahTebak(st, k) {
-    const h = G.hist[k & 127], I = [0, 1].map(i => i === Net.role ? (h && h.k === k ? h.q : Ctl[0].inp) : lawanInp(st, i));
-    M.step(G.S, I, true);
-  }
-  function netLangkah() {
-    const st = Net.st0; if (!st || !st.on) return;
-    if (Net.role >= 0) { G.hist[G.tick & 127] = { k: G.tick, q: { ...Ctl[0].inp } }; netInput(false); }
-    if (Net.R) {
-      M.step(G.S, [masukanDari(Net.R.pl[0], 0), masukanDari(Net.R.pl[1], 1)]); bacaKejadian();
-    } else if (G.tick - Net.terima < 90) langkahTebak(st, G.tick);
-    else if ((G.tick - Net.terima) % 150 === 90) teriak("Menunggu sinyal…", 2.3);   // tuan rumah diam terlalu lama: berhenti menebak
-    if (G.S.ph === "over" && !Net.teriakM) { Net.teriakM = 1; teriak(G.nama[G.S.wn] + " menang!", 1.8); }
-    if (G.S.ph !== "over") Net.teriakM = 0;
+  function processEvents() {
+    for (const event of game.match.events) {
+      if (event.seq <= game.lastEventSeq) continue;
+      game.lastEventSeq = event.seq;
+      handleEvent(event);
+    }
   }
 
-  function netTiap(dt) {
-    if (!Net.room) return;
-    const kini = Date.now(), hidup = new Set(Net.peers.map(p => p.peer));
-    for (const [id, o] of Net.ada) { if (hidup.has(id)) o.seen = kini; else if (kini - o.seen > 4000) { Net.ada.delete(id); if (G.layar === "online") netLayar(); } }
-    if (!Net.rm) return;
-    const L = warga(); if (!L.length) return;
-    const T = tuan(L);
-    let st = null;
-    if (T && T.id === Net.me && Net.hs != null) {
-      Net.sepi = 0; st = urusTuan(L); Net.kirimSt += dt;
-      const kunci = st.on ? "" : JSON.stringify(st);
-      if (st.on ? Net.kirimSt > 0.05 : (kunci !== Net.kunciSt || Net.kirimSt > 2)) { Net.kirimSt = 0; Net.kunciSt = kunci; kirim({ st: st.on ? { ...st, S: M.pack(Net.R.S) } : st }); }
+  /* ---------- 60 steps per second ---------- */
+  let lastRound = 1;
+  function localInputs() {
+    const { match, computerMemory } = game;
+    if (game.mode === "demo") {
+      return [
+        Sim.computerInput(match, 0, 1, computerMemory[0]),
+        Sim.computerInput(match, 1, 1, computerMemory[1]),
+      ];
+    }
+    if (game.mode === "cpu") {
+      return [
+        controls[0].input,
+        Sim.computerInput(match, 1, playerOne.difficulty, computerMemory[1]),
+      ];
+    }
+    return [controls[0].input, controls[1].input];
+  }
+  function stepLocal() {
+    const { match } = game;
+    const isDemo = game.mode === "demo";
+    Sim.step(match, localInputs());
+    processEvents();
+    if (match.phase !== "over") return;
+    if (match.phaseTick === 1 && !isDemo) announce(game.names[match.winner] + " menang!", 1.8);
+    if (match.phaseTick === 100) {
+      if (isDemo) startDemo();
+      else showResults();
+    }
+  }
+  function tick() {
+    if (!game.match) {
+      // a waiting host who is changing rams still runs the match of the others
+      if (net.hosted && net.hosted.active) stepHostedMatch();
+      return;
+    }
+    game.tick++;
+    if (game.mode === "online") stepOnline();
+    else stepLocal();
+
+    const { match } = game; // stepping may have replaced it
+    if (!match) return;
+    if (match.round !== lastRound) {
+      lastRound = match.round;
+      if (lastRound > 1 && game.mode !== "demo") {
+        const isDecider = match.wins[0] === 1 && match.wins[1] === 1;
+        announce(isDecider ? "Penentuan" : "Ronde " + lastRound, 1.3);
+      }
+    }
+    if (match.phase === "ready" && match.phaseTick === 2) {
+      game.paletteIndex = Math.min(2, match.round - 1);
+    }
+  }
+  function showResults() {
+    const { match, recap, names } = game;
+    const { winner, wins } = match;
+    $("results-title").textContent =
+      names[winner] + " menang " + wins[winner] + " lawan " + wins[1 - winner];
+    const row = (left, label, right) =>
+      `<tr><td>${left}</td><td>${label}</td><td>${right}</td></tr>`;
+    $("results-table").innerHTML =
+      row(escapeHtml(names[0]), "", escapeHtml(names[1])) +
+      row(recap[0].damage, "Total kerusakan", recap[1].damage) +
+      row(recap[0].strongStrikes, "Seruduk Mantap", recap[1].strongStrikes) +
+      row(recap[0].perfectBlocks, "Tangkis pas", recap[1].perfectBlocks) +
+      row(recap[0].skills, "Skill dipakai", recap[1].skills);
+    openScreen("results");
+  }
+
+  /* ---------- drawing ---------- */
+  /* Turns a ram's simulation state into a pose, and advances its smoothed view. */
+  function animateRam(i, dt) {
+    const ram = game.match.rams[i];
+    const view = views[i];
+    const facing = i ? -1 : 1;
+    const { stateTick } = ram;
+    // frame-rate independent smoothing: q is the share covered in one 60 fps frame
+    const smoothing = (q) => 1 - Math.pow(1 - q, dt * 60);
+
+    const previousX = view.x;
+    view.x += (ram.x - view.x) * smoothing(ram.state === "dash" ? 0.6 : 0.4);
+    const advance = (view.x - previousX) * facing;
+    if (view.state !== ram.state) {
+      const canPlayRun = game.mode !== "demo" && time - view.lastRunSoundAt > 0.3;
+      if (ram.state === "dash" && canPlayRun) {
+        view.lastRunSoundAt = time;
+        GameAudio.play("run");
+      }
+      view.state = ram.state;
+    }
+
+    let gait = Math.min(1, Math.abs(advance) / Math.max(dt, 0.004) / 5.5);
+    let headDown = 0.08;
+    let lean = 0;
+    let eyes = "normal";
+    let mouthOpen = 0;
+    let scaleX = 1;
+    let scaleY = 1 + Math.sin(time * 3 + i) * 0.012;
+    let koProgress = 0;
+    let lift = 0;
+    const power = ram.state === "charge" ? Sim.chargePower(ram.chargeTicks, ram.id) : 0;
+    switch (ram.state) {
+      case "charge":
+        headDown = 0.25 + power / 260;
+        lean = 0.04 + (power / 100) * 0.2;
+        eyes = "angry";
+        gait = Math.max(gait * 0.7, 0.12);
+        if (power > 88 && !reducedMotion.matches) lift = Math.random() * 3;
+        if (Math.random() < dt * 9) burst(view.x - facing * 0.6, 0.05, 1, DUST, 0.9, 0.16);
+        break;
+      case "guard":
+        headDown = 0.95;
+        lean = -0.05;
+        scaleX = 1.05;
+        scaleY = 0.95;
+        eyes = "angry";
+        gait = 0;
+        break;
+      case "dash": {
+        const isRearing = stateTick < (ram.dashKind ? 4 : 9);
+        headDown = isRearing ? 0.4 : 1;
+        lean = isRearing ? 0.38 : -0.05;
+        eyes = "angry";
+        gait = isRearing ? 0.2 : 1;
+        if (!isRearing && Math.random() < dt * 26) {
+          burst(view.x - facing * 0.7, 0.05, 1, DUST, 1.2, 0.2);
+        }
+        if (ram.dashKind === "thunder" && Math.random() < dt * 40) {
+          burst(view.x - facing * 0.4, 1 + Math.random(), 1, "#fff27a", 1.4, 0.1);
+        }
+        break;
+      }
+      case "hurt":
+        eyes = "hurt";
+        mouthOpen = 0.8;
+        lean = 0.26 * Math.max(0, 1 - stateTick / 24);
+        headDown = 0;
+        gait = 0.1;
+        break;
+      case "stun":
+        eyes = "dizzy";
+        headDown = 0.35 + Math.sin(time * 6) * 0.14;
+        lean = Math.sin(time * 5) * 0.05;
+        gait = 0;
+        break;
+      case "cast":
+        lean = 0.5 * Math.min(1, stateTick / 8);
+        mouthOpen = 1;
+        eyes = "angry";
+        gait = 0.1;
+        scaleX = 1.04;
+        if (Math.random() < dt * 40) {
+          burst(view.x + (Math.random() - 0.5) * 2, 0.2, 1, "#ffcf1f", 1.8, 0.09);
+        }
+        break;
+      case "ko":
+        koProgress = Math.min(1, stateTick / 20);
+        eyes = "ko";
+        gait = 0;
+        lift = Math.sin(koProgress * Math.PI) * 60;
+        break;
+      case "win":
+        eyes = "happy";
+        mouthOpen = 0.5 + Math.sin(time * 9) * 0.4;
+        lift = Math.abs(Math.sin(time * 6)) * 34;
+        scaleY = 1 + Math.sin(time * 12) * 0.04;
+        headDown = 0;
+        break;
+    }
+    view.gait += (gait - view.gait) * smoothing(0.3);
+    view.headDown += (headDown - view.headDown) * smoothing(0.35);
+    view.lean += (lean - view.lean) * smoothing(0.35);
+    view.gaitPhase += (advance * 4.2) / Math.max(0.6, view.gait);
+    view.flash = Math.max(0, view.flash - dt);
+
+    const pose = {
+      time: time + i * 1.7,
+      gaitPhase: view.gaitPhase,
+      gait: view.gait,
+      headDown: view.headDown,
+      lean: view.lean,
+      scaleX,
+      scaleY,
+      eyes,
+      mouthOpen,
+      koProgress,
+      armored: ram.armorTicks > 0,
+    };
+    return { ram, view, facing, power, pose, lift };
+  }
+
+  const toScreenX = (x) => camera.centerX + (x - camera.x) * camera.scale;
+  const toScreenY = (y) => camera.groundY - y * camera.scale;
+
+  function drawBigText(text, x, y, size, color, angle) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (angle) ctx.rotate(angle);
+    ctx.font = `400 ${size}px "Rammetto One","Baloo 2",sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineJoin = "round";
+    // keep the text inside the canvas
+    const halfWidth = ctx.measureText(text).width / 2 + 8;
+    if (x - halfWidth < 0) ctx.translate(halfWidth - x, 0);
+    else if (x + halfWidth > width) ctx.translate(width - halfWidth - x, 0);
+    ctx.lineWidth = Math.max(4, size * 0.26);
+    ctx.strokeStyle = Renderer.INK;
+    ctx.strokeText(text, 0, size * 0.05);
+    ctx.fillStyle = color;
+    ctx.fillText(text, 0, 0);
+    ctx.restore();
+  }
+  function drawShadow(x, size) {
+    const { groundY, scale } = camera;
+    ctx.fillStyle = "rgba(43,20,32,.24)";
+    ctx.beginPath();
+    ctx.ellipse(toScreenX(x), groundY + 2, scale * size, scale * 0.13, 0, 0, 7);
+    ctx.fill();
+  }
+  function drawRamAt(look, x, facing, pose, lift) {
+    const scale = camera.scale / 100;
+    ctx.save();
+    ctx.translate(toScreenX(x), camera.groundY - (lift * camera.scale) / 100);
+    ctx.scale(facing * scale, scale);
+    Renderer.drawRam(ctx, look, pose);
+    ctx.restore();
+  }
+
+  function updateCamera(dt) {
+    const { match } = game;
+    const targetCenterX = (freeArea.left + freeArea.right) / 2;
+    const freeWidth = freeArea.right - freeArea.left;
+    let targetX = 0;
+    let targetScale;
+    let targetGroundY = freeArea.bottom - Math.max(20, height * 0.035);
+    if (match) {
+      const leftX = match.rams[0].x;
+      const rightX = match.rams[1].x;
+      targetX = (leftX + rightX) / 2;
+      targetScale = Math.min(freeWidth / (rightX - leftX + 2.85), targetGroundY / 4.6, 170);
+      if (game.screen === "match") targetGroundY -= Math.min(26, height * 0.02);
+      if (game.screen === "menu") targetGroundY = freeArea.bottom - 24;
     } else {
-      if (Net.hs != null && T && T.id !== Net.me) { Net.hs = null; Net.R = null; kirim({ hs: null, st: null }); }
-      if (!T) {
-        Net.sepi += dt;
-        if (Net.sepi > 0.5 && G.layar === "laga") { Net.st0 = null; Net.rd = 0; kirim({ rd: 0, in: null }); G.S = null; G.kunciRuang = ""; Net.info = "Tuan kandang keluar. Laga dihentikan."; buka("ruang"); }
-        if (Net.sepi > 2.5 && L[0].id === Net.me) { Net.hs = kini; kirim({ hs: kini }); }
-      } else { Net.sepi = 0; const q = T.st; if (q && typeof q === "object" && Array.isArray(q.q)) st = q; }
+      const count = (game.showcase || []).length;
+      targetScale = Math.min(freeWidth / (count > 1 ? 7 : 3.7), targetGroundY / 3.1, 190);
     }
-    if (st) {
-      const baru = st !== Net.st0; Net.st0 = st;
-      if (st.on && Array.isArray(st.pl) && Array.isArray(st.lk) && Array.isArray(st.nm)) {
-        if (st.m !== Net.m || (G.layar !== "laga")) { if (P.untuk !== "ruang" || G.layar !== "pilih" || st.pl.includes(Net.me)) mulaiOnline(st); }
-        if (baru && !Net.R && G.layar === "laga") { Net.terima = G.tick; terimaLaga(st); }
-        Net.info = "";
-      } else if (G.layar === "laga" && G.mode === "online") { Net.rd = 0; kirim({ rd: 0, in: null }); G.S = null; G.kunciRuang = ""; buka("ruang"); }
+
+    if (camera.ready) {
+      const follow = 1 - Math.pow(0.0009, dt);
+      const settle = 1 - Math.pow(0.00001, dt);
+      camera.x += (targetX - camera.x) * follow;
+      camera.scale += (targetScale - camera.scale) * follow;
+      camera.centerX += (targetCenterX - camera.centerX) * settle;
+      camera.groundY += (targetGroundY - camera.groundY) * settle;
+      if (Math.abs(targetGroundY - camera.groundY) < 0.5) camera.groundY = targetGroundY;
+    } else {
+      camera.x = targetX;
+      camera.scale = targetScale;
+      camera.centerX = targetCenterX;
+      camera.groundY = targetGroundY;
+      camera.ready = true;
     }
-    if (G.layar === "ruang") ruangLayar(L, T);
-  }
-  function ruangLayar(L, T) {
-    const st = Net.st0, urut = st ? st.q.map(id => L.find(o => o.id === id)).filter(Boolean) : [];
-    L.forEach(o => { if (!urut.includes(o)) urut.push(o); });
-    const main = urut.slice(0, 2).some(o => o.id === Net.me), siap = st && Net.rd === st.m + 1;
-    const kunci = JSON.stringify([urut.map(o => [o.id, o.nama, o.look, o.rd, st && st.win && st.win[o.id]]), st && st.m, st && st.last, st && st.ct, siap, Net.info]);
-    if (kunci === G.kunciRuang) return; G.kunciRuang = kunci;
-    G.pajang = urut.slice(0, 2).map(o => o.look); G.S = null;
-    $("jdRuang").textContent = "Kandang " + Net.rm;
-    const berdua = urut.length > 1;
-    $("ruangInfo").textContent = [Net.info || (st && st.ct) || (st && Array.isArray(st.last) ? `${rapiNama(st.last[1]) || "Tamu"} menang ${+st.last[2] || 0} lawan ${+st.last[3] || 0}.` : ""),
-    !berdua ? "Menunggu teman. Minta mereka membuka halaman ini, pilih Main online, lalu masuk ke kandangmu." : main ? (siap ? "Menunggu lawan siap…" : "Tekan Siap adu. Laga mulai saat kedua pemain siap.") : "Kamu antre. Pemenang bertahan, yang kalah pindah ke belakang."].filter(Boolean).join(" ");
-    $("antre").replaceChildren(...urut.slice(0, 12).map((o, i) => {
-      const e = document.createElement("div"), w = st && st.win && +st.win[o.id] || 0; e.className = "kartu";
-      const ok = st && o.rd === st.m + 1;
-      e.innerHTML = `<canvas></canvas><div><b>${esc(o.nama)}${o.id === Net.me ? " (kamu)" : ""}</b>${RAMS[o.look.r].nama}${w ? `, menang ${w} kali` : ""}</div><em class="${ok ? "ya" : ""}">${i > 1 ? "Antre " + (i - 1) : ok ? "Siap" : "Belum siap"}</em>`;
-      lukisKecil(e.firstChild, o.look); return e;
-    }));
-    $("bSiap").hidden = !main || !berdua; $("bSiap").textContent = siap ? "Batal siap" : "Siap adu";
-    $("bSiap").className = "tbl " + (siap ? "" : "merah");
-    ukur();
+    camera.shake *= Math.pow(0.002, dt);
   }
 
-  /* ---------- putaran utama ---------- */
-  let akhir = 0, sisa = 0;
-  function bingkai(ts) {
-    requestAnimationFrame(bingkai);
-    const dt = Math.min(0.1, (ts - akhir) / 1000 || 0.016); akhir = ts;
-    netTiap(dt);
-    if (!G.jeda) { waktu += dt; sisa += dt; let n = 0; while (sisa >= 1 / 60 && n++ < 7) { sisa -= 1 / 60; tik(); } if (n > 7) sisa = 0; }
-    gambar(G.jeda ? 0.0001 : dt);
+  /* The rams standing still on the select, online and pen screens. */
+  function drawShowcase(dt) {
+    const looks = game.showcase || [];
+    const isPair = looks.length > 1;
+    greeting = Math.max(0, greeting - dt * 1.6);
+    looks.forEach((look, i) => {
+      const pairX = i ? 1.75 : -1.75;
+      const x = isPair ? pairX : -0.12;
+      const nod = Math.sin(greeting * Math.PI);
+      const pose = {
+        time: time + i,
+        headDown: 0.06 + nod * 0.9,
+        lean: 0,
+        gait: 0,
+        eyes: nod > 0.3 ? "angry" : "normal",
+        mouthOpen: nod > 0.3 ? 0.8 : 0,
+        scaleY: 1 + Math.sin(time * 3 + i) * 0.012,
+      };
+      drawShadow(x, 1);
+      drawRamAt(look, x + (isPair ? 0 : nod * 0.4), i ? -1 : 1, pose, 0);
+    });
   }
-  function mulaiSemua(d) {
-    if (d && d.look) { Aku.look = rapiLook(d.look); Aku.nama = rapiNama(d.nama) || Aku.nama; }
-    buka("menu"); requestAnimationFrame(bingkai); netMulai(); setInterval(() => { if (Net.st === "cari") netLayar(); }, 3000);
+
+  function drawFlash({ view, facing }) {
+    ctx.globalAlpha = view.flash * 2.4;
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(toScreenX(view.x + facing * 0.7), toScreenY(1.2), camera.scale * 0.95, 0, 7);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  function drawGuardShield({ ram, view, facing }) {
+    const isPerfectWindow = ram.stateTick <= 13;
+    const centerAngle = facing > 0 ? 0 : Math.PI;
+    ctx.lineCap = "round";
+    ctx.lineWidth = camera.scale * 0.12;
+    ctx.strokeStyle = isPerfectWindow ? "#8df0ff" : "rgba(255,255,255,.85)";
+    ctx.beginPath();
+    ctx.arc(
+      toScreenX(view.x + facing * 0.35),
+      toScreenY(1),
+      camera.scale * 1.25,
+      centerAngle - 0.75,
+      centerAngle + 0.75,
+    );
+    ctx.stroke();
+  }
+  function drawStunStars({ view, facing }) {
+    for (let i = 0; i < 4; i++) {
+      const angle = time * 5 + i * 1.57;
+      const x = toScreenX(view.x + facing * 0.7 + Math.cos(angle) * 0.55);
+      const y = toScreenY(2.25 + Math.sin(angle) * 0.16);
+      drawBigText("★", x, y, camera.scale * 0.3, "#ffcf1f");
+    }
+  }
+  function drawFighter(fighter, look) {
+    const { ram, view, facing, pose, lift } = fighter;
+    if (ram.state === "dash" && ram.vx > 0.12 && !reducedMotion.matches) {
+      ctx.globalAlpha = 0.22; // motion trail
+      drawRamAt(look, view.x - facing * 0.55, facing, pose, lift);
+      ctx.globalAlpha = 1;
+    }
+    drawRamAt(look, view.x, facing, pose, lift);
+    if (view.flash > 0) drawFlash(fighter);
+    if (ram.state === "guard") drawGuardShield(fighter);
+    if (ram.state === "stun") drawStunStars(fighter);
+  }
+
+  /* Power gauge above a ram that is charging. */
+  function drawPowerGauge({ ram, view, power }) {
+    if (ram.state !== "charge" || ram.chargeTicks < 2) return;
+    const w = camera.scale * 1.9;
+    const h = camera.scale * 0.26;
+    const x = clamp(toScreenX(view.x) - w / 2, 6, width - w - 6);
+    const y = toScreenY(2.62);
+    const strongStart = Sim.STRONG_POWER / 100;
+    ctx.fillStyle = Renderer.INK;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(x - 4, y - 4, w + 8, h + 8, h / 2 + 4);
+    else ctx.rect(x - 4, y - 4, w + 8, h + 8);
+    ctx.fill();
+    ctx.fillStyle = "#6a4a52";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(x + w * strongStart, y, w * (1 - strongStart), h);
+    ctx.fillStyle =
+      power >= Sim.STRONG_POWER
+        ? "#1f9e55"
+        : Renderer.mixColors("#ffcf1f", "#e3263a", Math.round(power / 10) / 10);
+    ctx.fillRect(x, y, (w * power) / 100, h);
+  }
+  /* Marks the player's own ram at the start of a round. */
+  function drawPlayerMarker() {
+    const { match, playerIndex } = game;
+    if (playerIndex < 0 || game.mode === "demo") return;
+    const isRoundStart = match.phase === "fight" && match.clock > Sim.ROUND_TICKS - 180;
+    if (match.phase !== "ready" && !isRoundStart) return;
+    const gaugeOffset = match.rams[playerIndex].state === "charge" ? camera.scale * 0.6 : 0;
+    const y = toScreenY(2.75) + Math.sin(time * 6) * 4 - gaugeOffset;
+    drawBigText("Kamu", toScreenX(views[playerIndex].x), y, 20, "#ffcf1f");
+  }
+  function drawParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const particle = particles[i];
+      particle.age += dt;
+      if (particle.age > particle.lifespan) {
+        particles.splice(i, 1);
+        continue;
+      }
+      particle.x += particle.vx * dt;
+      particle.y = Math.max(0, particle.y + particle.vy * dt);
+      particle.vy -= particle.gravity * dt;
+      const remaining = 1 - particle.age / particle.lifespan;
+      const isDust = particle.color === DUST;
+      const growth = isDust ? 1.5 - remaining * 0.6 : remaining;
+      const radius = Math.max(0.5, particle.radius * camera.scale * growth);
+      ctx.globalAlpha = isDust ? remaining * 0.6 : 1;
+      ctx.fillStyle = isDust ? "#fbe3c2" : particle.color;
+      ctx.beginPath();
+      ctx.arc(toScreenX(particle.x), toScreenY(particle.y), radius, 0, 7);
+      ctx.fill();
+      if (!isDust && particle.radius > 0.09) {
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = Renderer.INK;
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+  /* Pops up slightly too large, then settles at 1. */
+  function popScale(age) {
+    if (age < 0.12) return 0.6 + age * 5;
+    if (age < 0.2) return 1.2 - (age - 0.12) * 2.5;
+    return 1;
+  }
+  function drawFloatingTexts(dt) {
+    for (let i = floatingTexts.length - 1; i >= 0; i--) {
+      const item = floatingTexts[i];
+      item.age += dt;
+      if (item.age > 1) {
+        floatingTexts.splice(i, 1);
+        continue;
+      }
+      const size = clamp(item.size * 46, 17, 46) * popScale(item.age);
+      ctx.globalAlpha = item.age > 0.75 ? (1 - item.age) * 4 : 1;
+      drawBigText(
+        item.text,
+        toScreenX(item.x),
+        toScreenY(item.y + item.age * 0.5),
+        size,
+        item.color,
+        -0.05,
+      );
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function draw(dt) {
+    const { match } = game;
+    updateCamera(dt);
+    const restingExcitement = match && match.phase === "ko" ? 0.8 : 0.12;
+    crowdExcitement += (restingExcitement - crowdExcitement) * Math.min(1, dt * 1.2);
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const shake = camera.shake * camera.scale * 0.5;
+    if (shake > 0.3) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    Renderer.drawArena(
+      ctx,
+      width,
+      height,
+      match ? game.paletteIndex : 0,
+      camera,
+      time,
+      clamp(crowdExcitement, 0, 1),
+      dpr,
+      Sim.WALL_X,
+    );
+    if (!match) {
+      drawShowcase(dt);
+      return;
+    }
+
+    const fighters = [animateRam(0, dt), animateRam(1, dt)];
+    fighters.forEach(({ view, lift }) => drawShadow(view.x, lift ? 0.85 : 1.02));
+    // a dashing ram is drawn on top
+    const drawOrder = fighters[1].ram.state === "dash" ? [0, 1] : [1, 0];
+    drawOrder.forEach((i) => drawFighter(fighters[i], game.looks[i]));
+    fighters.forEach(drawPowerGauge);
+    drawPlayerMarker();
+    drawParticles(dt);
+    drawFloatingTexts(dt);
+    if (game.screen === "match") renderHud(dt);
+  }
+
+  /* ---------- online play ----------
+     Each phone only sends its own state (presence). One person in the pen is the
+     host: they compute the match and share the result 20 times per second.
+     The other phones predict ahead with the same rules so the buttons feel instant.
+     net.room comes from Claude, or from our own server through connection.js (net.isWeb). */
+  const net = {
+    room: null,
+    status: "connecting", // connecting, online, unavailable
+    isWeb: false,
+    startedAt: Date.now(),
+    disconnected: false,
+    failReason: "",
+    selfId: "",
+    peers: [],
+    people: new Map(), // peer id -> person
+    invitedPen: null, // pen from the invite link, joined once connected
+    onlineNotice: "",
+    penListKey: "", // what the pen list last rendered
+
+    pen: null,
+    joinedAt: 0,
+    hostSince: null,
+    readyFor: 0, // number of the match this player is ready for
+    penNotice: "",
+    penState: null, // latest state from the host
+    hosted: null, // the host's own working state; null for guests
+    hostlessSeconds: 0,
+    sinceStateSent: 0,
+    sentStateKey: null,
+
+    matchNo: -1,
+    role: -1, // ram index in the current match; -1 for a spectator
+    lastSnapshotTick: NaN, // NaN until the first snapshot: nothing to predict from yet
+    winnerAnnounced: false,
+  };
+  function sendPresence(patch) {
+    if (net.room) net.room.presence(patch).catch(() => {});
+  }
+  const PEN_NAMES = [
+    "Mawar",
+    "Melati",
+    "Kenanga",
+    "Cempaka",
+    "Dahlia",
+    "Anggrek",
+    "Kamboja",
+    "Flamboyan",
+    "Teratai",
+    "Bougenvil",
+  ];
+  const PEN_PATTERN = /^[A-Za-z]{3,12} \d{2}$/;
+
+  /* Presence is written by other people: check every field. */
+  function toPerson(peer) {
+    const presence = peer.presence || {};
+    const toNumber = (v) => (typeof v === "number" && isFinite(v) ? v : null);
+    const isPen = typeof presence.pen === "string" && PEN_PATTERN.test(presence.pen);
+    return {
+      id: peer.peer,
+      name: sanitizeName(presence.name) || "Tamu",
+      look: sanitizeLook(presence.look),
+      pen: isPen ? presence.pen : null,
+      joinedAt: toNumber(presence.joinedAt) || 0,
+      hostSince: toNumber(presence.hostSince),
+      readyFor: toNumber(presence.readyFor) || 0,
+      input: presence.input,
+      penState: presence.penState,
+    };
+  }
+  const sendProfile = () =>
+    sendPresence({ name: playerOne.name || "Tamu", look: { ...playerOne.look } });
+  // ties are broken by id so that every phone agrees
+  const compareBy = (key) => (a, b) => a[key] - b[key] || (a.id < b.id ? -1 : 1);
+  const penMembers = () =>
+    [...net.people.values()]
+      .filter((person) => person.pen && person.pen === net.pen)
+      .sort(compareBy("joinedAt"));
+  const findHost = (members) =>
+    members.filter((person) => person.hostSince != null).sort(compareBy("hostSince"))[0];
+
+  function updatePeople(peers) {
+    net.peers = peers;
+    for (const peer of peers) {
+      if (peer.kind === "agent") continue;
+      if (peer.sameTab) net.selfId = peer.peer;
+      const known = net.people.get(peer.peer);
+      if (known && known.source === peer) continue;
+      net.people.set(peer.peer, { ...toPerson(peer), source: peer, lastSeen: Date.now() });
+    }
+    if (game.screen === "online") renderOnline();
+  }
+  function handleRoomFailure(reason) {
+    net.status = "unavailable";
+    net.failReason = reason || "";
+    renderOnline();
+    if (!net.pen) return;
+    net.onlineNotice = "Sambungan terputus.";
+    if (game.mode === "online") leavePen();
+  }
+  async function connect() {
+    const { claude } = window;
+    let room = null;
+    if (claude && claude.use) {
+      try {
+        room = await claude.use("room");
+      } catch (e) {}
+    }
+    if (!claude && window.Connection && /^https?:$/.test(location.protocol)) {
+      net.isWeb = true;
+      room = await Connection.open(location.origin.replace(/^http/, "ws") + "/ws");
+    }
+    if (!room) {
+      net.status = "unavailable";
+      renderOnline();
+      return;
+    }
+    net.room = room;
+    room.onPeers((change) => {
+      if (net.status === "connecting") net.status = "online";
+      updatePeople(change.peers);
+    }, handleRoomFailure);
+    sendProfile();
+  }
+
+  function readyStatusText(penCount) {
+    if (penCount) return "Pilih kandang yang sudah buka, atau buka sendiri.";
+    const visitors = [...net.people.values()].filter(
+      (person) => person.id !== net.selfId && !person.pen && person.source.presence.name,
+    ).length;
+    if (visitors) {
+      return `${visitors} teman sedang membuka halaman ini. Buka kandang, lalu minta mereka masuk.`;
+    }
+    return "Belum ada kandang yang buka. Buka kandang, lalu ajak teman masuk dari HP mereka.";
+  }
+  function unavailableStatusText() {
+    if (net.failReason === "replaced") {
+      return "Game ini dibuka di tab lain. Lanjutkan di tab itu, atau muat ulang halaman ini.";
+    }
+    if (net.isWeb || !window.claude) {
+      return "Server online tidak ditemukan di alamat ini. Main berdua di satu HP tetap bisa.";
+    }
+    return "Online tidak tersambung di sini. Masuk dulu ke akun Claude. Lalu minta pemilik halaman mengundang akunmu dengan akses lebih dari sekadar melihat. Main berdua di satu HP tetap bisa.";
+  }
+  function onlineStatusText(isReady, penCount) {
+    if (isReady) return readyStatusText(penCount);
+    if (net.status === "unavailable") return unavailableStatusText();
+    if (net.disconnected) return "Sambungan putus. Mencoba lagi…";
+    if (Date.now() - net.startedAt > 9000) {
+      return (
+        "Masih menyambungkan. Pastikan sinyal bagus" +
+        (net.isWeb ? "." : " dan kamu sudah masuk ke akun Claude.")
+      );
+    }
+    return "Menyambungkan…";
+  }
+  function groupByPen() {
+    const pens = new Map();
+    for (const person of net.people.values()) {
+      if (!person.pen) continue;
+      if (!pens.has(person.pen)) pens.set(person.pen, []);
+      pens.get(person.pen).push(person);
+    }
+    return pens;
+  }
+  function createPenCard([penName, members]) {
+    members.sort((a, b) => a.joinedAt - b.joinedAt);
+    const owner = members[0];
+    const card = document.createElement("button");
+    card.className = "card";
+    card.innerHTML =
+      `<canvas></canvas>` +
+      `<div><b>${escapeHtml(owner.name)}</b>` +
+      `Kandang ${escapeHtml(penName)}, ${members.length} orang</div>` +
+      `<em class="positive">Masuk</em>`;
+    drawThumbnail(card.firstChild, owner.look);
+    card.addEventListener("click", () => {
+      GameAudio.unlock();
+      GameAudio.play("click");
+      joinPen(penName, false);
+    });
+    return card;
+  }
+  function renderOnline() {
+    if (game.screen !== "online") return;
+    const isReady = net.status === "online" && !net.disconnected;
+    if (net.invitedPen && isReady) {
+      const pen = net.invitedPen;
+      net.invitedPen = null;
+      try {
+        history.replaceState(null, "", location.pathname);
+      } catch (e) {}
+      joinPen(pen, false);
+      return;
+    }
+    const pens = isReady ? groupByPen() : new Map();
+    const notice = net.onlineNotice ? net.onlineNotice + " " : "";
+    $("online-status").textContent = notice + onlineStatusText(isReady, pens.size);
+    $("create-pen-button").disabled = !isReady;
+    const key = JSON.stringify(
+      [...pens].map(([penName, members]) => [penName, members.map((m) => [m.name, m.look])]),
+    );
+    if (key === net.penListKey) return;
+    net.penListKey = key;
+    $("pen-list").replaceChildren(...[...pens].slice(0, 12).map(createPenCard));
+  }
+  function joinPen(pen, asHost) {
+    Object.assign(net, {
+      pen,
+      joinedAt: Date.now(),
+      hostSince: asHost ? Date.now() : null,
+      readyFor: 0,
+      hosted: null,
+      hostlessSeconds: 0,
+      penState: null,
+      matchNo: -1,
+      role: -1,
+      onlineNotice: "",
+      penNotice: "",
+      sentStateKey: null,
+    });
+    sendProfile();
+    sendPresence({
+      pen,
+      joinedAt: net.joinedAt,
+      hostSince: net.hostSince,
+      readyFor: 0,
+      penState: null,
+      input: null,
+    });
+    game.mode = "online";
+    game.match = null;
+    game.showcase = [playerOne.look];
+    returnToPen();
+  }
+  function leavePen() {
+    sendPresence({ pen: null, hostSince: null, penState: null, input: null, readyFor: 0 });
+    net.pen = null;
+    net.hosted = null;
+    net.hostSince = null;
+    net.penListKey = "";
+    game.mode = "demo";
+    game.match = null;
+    openScreen("online");
+  }
+  onTap("create-pen-button", () => {
+    const taken = new Set([...net.people.values()].map((person) => person.pen));
+    let pen;
+    do {
+      pen = PEN_NAMES[randomInt(10)] + " " + (10 + randomInt(90));
+    } while (taken.has(pen));
+    joinPen(pen, true);
+  });
+  onTap("leave-pen-button", leavePen);
+  onTap("change-ram-button", () => {
+    net.readyFor = 0;
+    sendPresence({ readyFor: 0 });
+    openSelect("pen");
+  });
+  onTap("ready-button", () => {
+    if (!net.penState) return;
+    const nextMatchNo = net.penState.matchNo + 1;
+    net.readyFor = net.readyFor === nextMatchNo ? 0 : nextMatchNo;
+    sendPresence({ readyFor: net.readyFor });
+    game.penKey = "";
+  });
+
+  /* Invite links, only outside Claude: address#mawar-27 goes straight to the pen Mawar 27. */
+  function readInviteLink() {
+    const parts = /^#([a-z]{3,12})-(\d{2})$/.exec(location.hash.toLowerCase());
+    if (window.claude || !parts || game.screen === "match" || net.pen) return;
+    const [, flower, number] = parts;
+    net.invitedPen = flower[0].toUpperCase() + flower.slice(1) + " " + number;
+    openSelect("online");
+  }
+  addEventListener("hashchange", readInviteLink);
+  onTap("invite-button", async (button) => {
+    const slug = net.pen.toLowerCase().replace(" ", "-");
+    const url = location.origin + location.pathname + "#" + slug;
+    if (navigator.share && matchMedia("(pointer:coarse)").matches) {
+      const text = "Ayo adu domba! Aku di kandang " + net.pen + ".";
+      try {
+        await navigator.share({ title: "Dombarbar", text, url });
+        return;
+      } catch (e) {
+        if (e.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
+      button.textContent = "Link disalin";
+      setTimeout(() => {
+        button.textContent = "Undang teman";
+      }, 2000);
+    } catch (e) {
+      net.penNotice = "Kirim link ini ke temanmu: " + url;
+      game.penKey = "";
+    }
+  });
+
+  /* Host: queue, start, and end of a match. */
+  function createHostedPen() {
+    return {
+      matchNo: 0,
+      queue: [],
+      players: null,
+      active: false,
+      wins: {},
+      lastResult: null, // [winner id, winner name, rounds won, rounds lost]
+      notice: "",
+      looks: undefined,
+      names: undefined,
+      offsets: [null, null], // host tick minus player tick, smoothed
+      lastInputTicks: [null, null],
+      inputs: [null, null], // last valid input per player
+      match: null,
+    };
+  }
+  function finishHostedMatch(hosted, findMember) {
+    const { winner, wins } = hosted.match;
+    const winnerId = hosted.players[winner];
+    const loserId = hosted.players[1 - winner];
+    hosted.active = false;
+    hosted.notice = "";
+    hosted.lastResult = [winnerId, findMember(winnerId).name, wins[winner], wins[1 - winner]];
+    hosted.wins[winnerId] = (hosted.wins[winnerId] || 0) + 1;
+    if (hosted.queue.length > 2) {
+      // the winner stays, the loser goes to the back
+      const others = hosted.queue.filter((id) => id !== winnerId && id !== loserId);
+      hosted.queue = [winnerId, ...others, loserId];
+    }
+  }
+  function startHostedMatch(hosted, findMember) {
+    hosted.matchNo++;
+    hosted.players = hosted.queue.slice(0, 2);
+    hosted.active = true;
+    hosted.offsets = [null, null];
+    hosted.lastInputTicks = [null, null];
+    hosted.looks = hosted.players.map((id) => findMember(id).look);
+    hosted.names = hosted.players.map((id) => findMember(id).name);
+    hosted.match = Sim.createMatch(hosted.looks.map((look) => look.ram));
+  }
+  function updateHostedPen(members) {
+    if (!net.hosted) net.hosted = createHostedPen();
+    const { hosted } = net;
+    const isPresent = (id) => members.some((person) => person.id === id);
+    const findMember = (id) => members.find((person) => person.id === id);
+    const isReady = (id) => findMember(id).readyFor === hosted.matchNo + 1;
+    const staying = hosted.queue.filter(isPresent);
+    const newcomers = members.map((person) => person.id).filter((id) => !hosted.queue.includes(id));
+    hosted.queue = staying.concat(newcomers);
+
+    if (hosted.active) {
+      if (!hosted.players.every(isPresent)) {
+        hosted.active = false;
+        hosted.lastResult = null;
+        hosted.notice = "Lawan keluar dari kandang.";
+      } else if (hosted.match.phase === "over" && hosted.match.phaseTick > 110) {
+        finishHostedMatch(hosted, findMember);
+      }
+    } else if (hosted.queue.length >= 2 && hosted.queue.slice(0, 2).every(isReady)) {
+      startHostedMatch(hosted, findMember);
+    }
+
+    const wins = {};
+    hosted.queue.forEach((id) => {
+      if (hosted.wins[id]) wins[id] = hosted.wins[id];
+    });
+    return {
+      matchNo: hosted.matchNo,
+      queue: hosted.queue.slice(0, 24),
+      players: hosted.players,
+      active: hosted.active,
+      wins,
+      lastResult: hosted.lastResult,
+      notice: hosted.notice,
+      looks: hosted.looks,
+      names: hosted.names,
+      offsets: hosted.offsets,
+    };
+  }
+  const fromInputPacket = (packet) => ({
+    charge: !!packet.charge,
+    guard: !!packet.guard,
+    attackCount: +packet.attackCount || 0,
+    power: clamp(+packet.power || 0, 0, 100),
+    skillCount: +packet.skillCount || 0,
+  });
+  /* Host: the input of player i, and how far that player's clock is from ours. */
+  function hostInputFrom(id, i) {
+    const { hosted } = net;
+    if (id === net.selfId) return controls[0].input;
+    const person = net.people.get(id);
+    const packet = person && person.input;
+    if (!packet || typeof packet !== "object" || packet.matchNo !== hosted.matchNo) {
+      if (!hosted.inputs[i]) hosted.inputs[i] = Sim.createInput();
+      return hosted.inputs[i];
+    }
+    if (typeof packet.tick === "number" && packet.tick !== hosted.lastInputTicks[i]) {
+      hosted.lastInputTicks[i] = packet.tick;
+      const offset = hosted.match.tick - packet.tick;
+      const smoothed = hosted.offsets[i];
+      const isJump = smoothed == null || Math.abs(smoothed - offset) > 30;
+      hosted.offsets[i] = isJump ? offset : smoothed * 0.8 + offset * 0.2;
+    }
+    hosted.inputs[i] = fromInputPacket(packet);
+    return hosted.inputs[i];
+  }
+
+  /* Buttons are sent only when they change. A guest also reports 3 times per second
+     so the host knows their network delay. */
+  let inputSentTick = 0;
+  let sentInputKey = "";
+  function sendInput(immediate) {
+    if (game.mode !== "online" || !net.penState || !net.penState.active || net.role < 0) return;
+    const { charge, guard, attackCount, power, skillCount } = controls[0].input;
+    const key = [net.matchNo, charge, guard, attackCount, skillCount].join();
+    const isKeepAliveDue = !net.hosted && game.tick - inputSentTick >= 20;
+    if (!immediate && key === sentInputKey && !isKeepAliveDue) return;
+    inputSentTick = game.tick;
+    sentInputKey = key;
+    sendPresence({
+      input: {
+        matchNo: net.matchNo,
+        tick: game.tick,
+        charge,
+        guard,
+        attackCount,
+        power,
+        skillCount,
+      },
+    });
+  }
+
+  /* Everyone in the pen shows the match from the host's data. */
+  function startOnlineMatch(state) {
+    net.matchNo = state.matchNo;
+    net.role = state.players.indexOf(net.selfId);
+    game.mode = "online";
+    game.looks = state.looks.map(sanitizeLook);
+    game.names = state.names.map((name) => sanitizeName(name) || "Tamu");
+    game.playerIndex = net.role;
+    game.inputHistory = [];
+    controls[0].ramIndex = Math.max(0, net.role);
+    lastRound = 1;
+    prepareMatch(game.looks.map((look) => look.ram));
+    if (net.hosted && net.hostSince != null) game.match = net.hosted.match;
+    buildPads(net.role < 0 ? 0 : 1);
+    renderHudNames();
+    openScreen("match");
+    announce("Ronde 1", 1.3);
+    sendInput(true);
+  }
+  function remoteInput(state, i) {
+    const person = net.people.get(state.players[i]);
+    const packet = person && person.input;
+    if (packet && packet.matchNo === state.matchNo) return fromInputPacket(packet);
+    // unknown: repeat the counters we already saw so nothing is triggered
+    const ram = game.match.rams[i];
+    return {
+      charge: false,
+      guard: false,
+      attackCount: ram.lastAttack,
+      power: 0,
+      skillCount: ram.lastSkill,
+    };
+  }
+  function receiveSnapshot(state) {
+    const packed = state.match;
+    if (!packed || !Array.isArray(packed.rams) || packed.rams.length !== 2) return;
+    const match = Sim.unpack(packed);
+    match.rams.forEach((ram, i) => {
+      ram.id = game.looks[i].ram;
+    });
+    game.match = match;
+    processEvents();
+    if (net.role < 0 || !state.offsets) return;
+    const offset = state.offsets[net.role];
+    if (typeof offset !== "number") return;
+    // replay our own inputs that the host has not seen yet
+    const missingTicks = clamp(Math.round(game.tick - (match.tick - offset)), 0, 36);
+    for (let t = game.tick - missingTicks + 1; t <= game.tick; t++) predictStep(state, t);
+  }
+  function predictStep(state, atTick) {
+    const recorded = game.inputHistory[atTick & 127];
+    const ownInput = recorded && recorded.tick === atTick ? recorded.input : controls[0].input;
+    const inputs = [0, 1].map((i) => (i === net.role ? ownInput : remoteInput(state, i)));
+    Sim.step(game.match, inputs, true);
+  }
+  function stepHostedMatch() {
+    const { match, players } = net.hosted;
+    Sim.step(match, [hostInputFrom(players[0], 0), hostInputFrom(players[1], 1)]);
+  }
+  function stepOnline() {
+    const state = net.penState;
+    if (!state || !state.active) return;
+    if (net.role >= 0) {
+      game.inputHistory[game.tick & 127] = { tick: game.tick, input: { ...controls[0].input } };
+      sendInput(false);
+    }
+    const snapshotAge = game.tick - net.lastSnapshotTick;
+    if (net.hosted) {
+      stepHostedMatch();
+      processEvents();
+    } else if (snapshotAge < 90) {
+      predictStep(state, game.tick);
+    } else if (snapshotAge % 150 === 90) {
+      announce("Menunggu sinyal…", 2.3); // the host is silent for too long: stop predicting
+    }
+    const { match } = game;
+    const isOver = match.phase === "over";
+    if (isOver && !net.winnerAnnounced) announce(game.names[match.winner] + " menang!", 1.8);
+    net.winnerAnnounced = isOver;
+  }
+
+  function checkConnection() {
+    const { room } = net;
+    const disconnected = !!room.isConnected && !room.isConnected();
+    if (disconnected === net.disconnected) return;
+    net.disconnected = disconnected;
+    net.penListKey = "";
+    game.penKey = "";
+    renderOnline();
+  }
+  /* People may drop out of the peer list for a moment: forget them after 4 seconds. */
+  function forgetMissingPeople(now) {
+    const present = new Set(net.peers.map((peer) => peer.peer));
+    for (const [id, person] of net.people) {
+      if (present.has(id)) {
+        person.lastSeen = now;
+      } else if (now - person.lastSeen > 4000) {
+        net.people.delete(id);
+        if (game.screen === "online") renderOnline();
+      }
+    }
+  }
+  function abortMatchToPen() {
+    net.readyFor = 0;
+    sendPresence({ readyFor: 0, input: null });
+    game.match = null;
+    returnToPen();
+  }
+  function hostPen(members, dt) {
+    net.hostlessSeconds = 0;
+    const state = updateHostedPen(members);
+    net.sinceStateSent += dt;
+    const key = state.active ? "" : JSON.stringify(state);
+    const isDue = state.active ? net.sinceStateSent > 0.05 : key !== net.sentStateKey;
+    if (isDue) {
+      net.sinceStateSent = 0;
+      net.sentStateKey = key;
+      const penState = state.active ? { ...state, match: Sim.pack(net.hosted.match) } : state;
+      sendPresence({ penState });
+    }
+    return state;
+  }
+  /* No host: stop the match, and after a while the longest member takes over. */
+  function waitForHost(members, now, dt) {
+    net.hostlessSeconds += dt;
+    if (net.hostlessSeconds > 0.5 && game.screen === "match") {
+      net.penState = null;
+      net.penNotice = "Tuan kandang keluar. Laga dihentikan.";
+      abortMatchToPen();
+    }
+    if (net.hostlessSeconds > 2.5 && !net.disconnected && members[0].id === net.selfId) {
+      net.hostSince = now;
+      net.sentStateKey = null;
+      sendPresence({ hostSince: now });
+    }
+  }
+  function followHost(members, host, now, dt) {
+    if (net.hostSince != null && host && host.id !== net.selfId) {
+      net.hostSince = null; // someone else has been host for longer
+      net.hosted = null;
+      sendPresence({ hostSince: null, penState: null });
+    }
+    if (!host) {
+      waitForHost(members, now, dt);
+      return null;
+    }
+    net.hostlessSeconds = 0;
+    const state = host.penState;
+    const isValid = state && typeof state === "object" && Array.isArray(state.queue);
+    return isValid ? state : null;
+  }
+  function applyPenState(state) {
+    const isNew = state !== net.penState;
+    net.penState = state;
+    const { players, looks, names } = state;
+    const hasMatch =
+      state.active && Array.isArray(players) && Array.isArray(looks) && Array.isArray(names);
+    if (hasMatch) {
+      if (state.matchNo !== net.matchNo || game.screen !== "match") {
+        // do not interrupt someone who is changing rams, unless it is their turn
+        const isChangingRam = selection.purpose === "pen" && game.screen === "select";
+        if (!isChangingRam || players.includes(net.selfId)) startOnlineMatch(state);
+      }
+      if (isNew && !net.hosted && game.screen === "match") {
+        net.lastSnapshotTick = game.tick;
+        receiveSnapshot(state);
+      }
+      net.penNotice = "";
+    } else if (game.screen === "match" && game.mode === "online") {
+      abortMatchToPen();
+    }
+  }
+  function updateOnline(dt) {
+    if (!net.room) return;
+    checkConnection();
+    const now = Date.now();
+    forgetMissingPeople(now);
+    if (!net.pen) return;
+    const members = penMembers();
+    if (!members.length) return;
+    const host = findHost(members);
+    const isHost = host && host.id === net.selfId && net.hostSince != null;
+    const state = isHost ? hostPen(members, dt) : followHost(members, host, now, dt);
+    if (state) applyPenState(state);
+    if (game.screen === "pen") renderPen(members);
+  }
+
+  function lastEventText(state) {
+    if (net.penNotice) return net.penNotice;
+    if (!state) return "";
+    if (state.notice) return state.notice;
+    if (!Array.isArray(state.lastResult)) return "";
+    const [, winnerName, roundsWon, roundsLost] = state.lastResult;
+    return `${sanitizeName(winnerName) || "Tamu"} menang ${+roundsWon || 0} lawan ${+roundsLost || 0}.`;
+  }
+  function penHintText({ hasOpponent, isPlaying, isReady }) {
+    if (!hasOpponent) {
+      return net.isWeb
+        ? "Menunggu teman. Tekan Undang teman untuk mengirim link kandang ini."
+        : "Menunggu teman. Minta mereka membuka halaman ini, pilih Main online, lalu masuk ke kandangmu.";
+    }
+    if (!isPlaying) return "Kamu antre. Pemenang bertahan, yang kalah pindah ke belakang.";
+    return isReady ? "Menunggu lawan siap…" : "Tekan Siap adu. Laga mulai saat kedua pemain siap.";
+  }
+  function penStatusText(state, flags) {
+    if (net.disconnected) return "Sambungan putus. Mencoba lagi…";
+    return [lastEventText(state), penHintText(flags)].filter(Boolean).join(" ");
+  }
+  function queueLabel(position, isReady) {
+    if (position > 1) return "Antre " + (position - 1);
+    return isReady ? "Siap" : "Belum siap";
+  }
+  function createQueueCard(person, position, state) {
+    const wins = (state && state.wins && +state.wins[person.id]) || 0;
+    const isReady = state && person.readyFor === state.matchNo + 1;
+    const selfMark = person.id === net.selfId ? " (kamu)" : "";
+    const winsText = wins ? `, menang ${wins} kali` : "";
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML =
+      `<canvas></canvas>` +
+      `<div><b>${escapeHtml(person.name)}${selfMark}</b>${RAMS[person.look.ram].name}${winsText}</div>` +
+      `<em class="${isReady ? "positive" : ""}">${queueLabel(position, isReady)}</em>`;
+    drawThumbnail(card.firstChild, person.look);
+    return card;
+  }
+  function renderPen(members) {
+    const state = net.penState;
+    const queued = state
+      ? state.queue.map((id) => members.find((person) => person.id === id)).filter(Boolean)
+      : [];
+    members.forEach((person) => {
+      if (!queued.includes(person)) queued.push(person);
+    });
+    const hasOpponent = queued.length > 1;
+    const isPlaying = queued.slice(0, 2).some((person) => person.id === net.selfId);
+    const isReady = state && net.readyFor === state.matchNo + 1;
+
+    const key = JSON.stringify([
+      queued.map((person) => [
+        person.id,
+        person.name,
+        person.look,
+        person.readyFor,
+        state && state.wins && state.wins[person.id],
+      ]),
+      state && state.matchNo,
+      state && state.lastResult,
+      state && state.notice,
+      isReady,
+      net.penNotice,
+    ]);
+    if (key === game.penKey) return;
+    game.penKey = key;
+
+    game.showcase = queued.slice(0, 2).map((person) => person.look);
+    game.match = null;
+    $("pen-title").textContent = "Kandang " + net.pen;
+    $("pen-status").textContent = penStatusText(state, { hasOpponent, isPlaying, isReady });
+    $("queue").replaceChildren(
+      ...queued.slice(0, 12).map((person, i) => createQueueCard(person, i, state)),
+    );
+    $("ready-button").hidden = !isPlaying || !hasOpponent;
+    $("ready-button").textContent = isReady ? "Batal siap" : "Siap adu";
+    $("ready-button").className = "button " + (isReady ? "" : "red");
+    $("invite-button").hidden = !net.isWeb;
+    measure();
+  }
+
+  /* ---------- main loop ---------- */
+  const STEP_SECONDS = 1 / 60;
+  const MAX_STEPS_PER_FRAME = 7;
+  let lastFrameTime = 0;
+  let unsimulatedTime = 0;
+  function frame(timestamp) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, (timestamp - lastFrameTime) / 1000 || 0.016);
+    lastFrameTime = timestamp;
+    updateOnline(dt);
+    if (!game.paused) {
+      time += dt;
+      unsimulatedTime += dt;
+      let steps = 0;
+      while (unsimulatedTime >= STEP_SECONDS && steps++ < MAX_STEPS_PER_FRAME) {
+        unsimulatedTime -= STEP_SECONDS;
+        tick();
+      }
+      if (steps > MAX_STEPS_PER_FRAME) unsimulatedTime = 0; // too slow: drop the backlog
+    }
+    draw(game.paused ? 0.0001 : dt);
+  }
+  /* hotData: snapshot from before a hot reload inside Claude, possibly from the old version. */
+  function start(hotData) {
+    if (hotData && hotData.look) {
+      const saved = "nama" in hotData ? fromLegacyPlayer(hotData) : hotData;
+      playerOne.look = sanitizeLook(saved.look);
+      playerOne.name = sanitizeName(saved.name) || playerOne.name;
+    }
+    openScreen("menu");
+    readInviteLink();
+    requestAnimationFrame(frame);
+    connect();
+    setInterval(() => {
+      if (net.status === "connecting") renderOnline();
+    }, 3000);
   }
   const hot = window.claude && window.claude.hot;
-  if (hot && hot.snapshot) hot.snapshot(() => ({ look: Aku.look, nama: Aku.nama }));
-  hot && hot.ready ? hot.ready(mulaiSemua) : mulaiSemua(hot && hot.data);
-  window.__ad = { G, Net, Ctl, V, cam };
+  if (hot && hot.snapshot) {
+    hot.snapshot(() => ({ look: playerOne.look, name: playerOne.name }));
+  }
+  if (hot && hot.ready) hot.ready(start);
+  else start(hot && hot.data);
+  window.__game = { game, net, controls, views, camera };
 }

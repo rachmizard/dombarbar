@@ -2,45 +2,57 @@
 
 Domba + barbar. Game adu seruduk 1 lawan 1 di browser. Pilih domba, kumpulkan power, seruduk lawan sampai darahnya habis.
 
-Dibuat dengan HTML, CSS, dan JavaScript biasa. Tidak ada build step dan tidak ada dependensi. Gambar dibuat dengan canvas 2D, dan suara dibuat dengan Web Audio.
+Game dibuat dengan HTML, CSS, dan JavaScript biasa, tanpa build step. Gambar dibuat dengan canvas 2D, dan suara dibuat dengan Web Audio. Server online memakai Cloudflare Workers.
 
 ## Mode
 
-| Mode | Cara main | Jalan di mana |
-| --- | --- | --- |
-| Sendiri | Lawan komputer: Santai, Biasa, atau Jago | Semua browser |
-| Berdua | Dua pemain di satu layar | Semua browser |
-| Online | HP masing-masing, dengan antrean dan penonton | Hanya sebagai artifact di Claude |
+| Mode    | Cara main                                     | Jalan di mana                                             |
+| ------- | --------------------------------------------- | --------------------------------------------------------- |
+| Sendiri | Lawan komputer: Santai, Biasa, atau Jago      | Semua browser                                             |
+| Berdua  | Dua pemain di satu layar                      | Semua browser                                             |
+| Online  | HP masing-masing, dengan antrean dan penonton | Lewat Cloudflare Workers, atau sebagai artifact di Claude |
 
 ## Menjalankan di komputer
 
-1. Jalankan `git clone https://github.com/rachmizard/dombarbar`.
-2. Buka folder repo.
-3. Jalankan `python3 -m http.server 8000`.
-4. Buka `http://localhost:8000`.
+1. Pasang Node.js 22 atau yang lebih baru.
+2. Jalankan `git clone https://github.com/rachmizard/dombarbar`.
+3. Buka folder repo.
+4. Jalankan `npm install`.
+5. Jalankan `npm run dev`.
+6. Buka `http://localhost:8787`.
+
+Untuk mencoba mode online sendirian, buka alamat itu di dua tab.
 
 Kontrol papan ketik: `A` tangkis, `S` seruduk, `D` skill. Pemain 2: `J`, `K`, `L`.
 
 ## Isi repo
 
-| Berkas | Isi |
-| --- | --- |
-| `index.html` | Layar, gaya, dan tombol |
-| `sim.js` | Aturan main dan lawan komputer. Murni, tanpa DOM |
-| `ram.js` | Gambar domba dan arena |
-| `suara.js` | Musik kendang dan efek suara |
-| `game.js` | Kontrol, kamera, efek, dan mode online |
-| `uji/keseimbangan.js` | Simulasi komputer lawan komputer untuk semua pasangan domba |
-| `uji/online.py` | Tes mode online: tiga pemain dengan jaringan tiruan |
+| Berkas                | Isi                                                         |
+| --------------------- | ----------------------------------------------------------- |
+| `index.html`          | Layar, gaya, dan tombol                                     |
+| `sim.js`              | Aturan main dan lawan komputer. Murni, tanpa DOM            |
+| `renderer.js`         | Gambar domba dan arena                                      |
+| `audio.js`            | Musik kendang dan efek suara                                |
+| `game.js`             | Kontrol, kamera, efek, dan mode online                      |
+| `connection.js`       | Penghubung game ke server online                            |
+| `server/index.js`     | Server online (Cloudflare Worker dan Durable Object)        |
+| `wrangler.jsonc`      | Pengaturan Cloudflare                                       |
+| `.assetsignore`       | Daftar berkas yang tidak disajikan ke pemain                |
+| `tests/balance.js`    | Simulasi komputer lawan komputer untuk semua pasangan domba |
+| `tests/server.mjs`    | Tes server online                                           |
+| `tests/online.py`     | Tes laga online tiga pemain                                 |
+| `tests/connection.py` | Tes link undangan dan putus sambung                         |
+
+Nama variabel, fungsi, dan komentar di kode memakai bahasa Inggris. Teks yang dilihat pemain tetap bahasa Indonesia.
 
 ## Mengubah keseimbangan domba
 
 1. Buka `sim.js`.
-2. Ubah angka di `RAMS`: `hp` (darah), `atk` (power), `spd` (lari), `gs` (kecepatan pengukur power).
-3. Jalankan `node uji/keseimbangan.js`.
+2. Ubah angka di `RAMS`: `hp` (darah), `attack` (power), `speed` (lari), `chargeSpeed` (kecepatan pengukur power).
+3. Jalankan `node tests/balance.js`.
 4. Periksa peluang menang tiap domba. Targetnya mendekati 50%.
 
-Rumus kerusakan ada di fungsi `sakit`. Batas seruduk "Mantap" ada di `MANTAP`. Jendela tangkis pas ada di `PAS`.
+Rumus kerusakan ada di fungsi `strikeDamage`. Batas seruduk "Mantap" ada di `STRONG_POWER`. Jendela tangkis pas ada di `PERFECT_BLOCK_TICKS`.
 
 ## Cara kerja mode online
 
@@ -49,23 +61,44 @@ Rumus kerusakan ada di fungsi `sakit`. Batas seruduk "Mantap" ada di `MANTAP`. J
 - Kerusakan hanya diputuskan oleh tuan rumah.
 - Jika tuan rumah keluar, pemain yang paling lama di kandang menggantikannya.
 
-Komunikasi memakai `room` dari Claude (`window.claude.use("room")`). Di luar Claude, misalnya di GitHub Pages, mode online tidak tersambung. Supaya online jalan di tempat lain, ganti `Net.room` di `game.js` dengan objek yang punya dua fungsi:
+- Server hanya meneruskan data antar-HP. Server tidak tahu aturan main.
 
-- `presence(patch)`: gabungkan `patch` ke keadaan pemain ini, lalu kirim ke semua orang. Nilai `null` menghapus kolom.
-- `onPeers(fn, onError)`: panggil `fn({ peers })` setiap kali ada perubahan. Tiap peer berisi `{ peer, sameTab, kind, presence }`.
+Di Claude, komunikasi memakai `room` bawaan (`window.claude.use("room")`). Di tempat lain, `connection.js` membuat objek dengan bentuk yang sama di atas WebSocket, jadi `game.js` tidak berbeda.
 
-Contoh penggantinya ada di `uji/online.py` (`MOCK`), dan bisa ditiru dengan server WebSocket kecil.
+Kalau sambungan putus sebentar, HP menyambung lagi sendiri dan laga berlanjut. Kursi pemain disimpan 5 detik saat laga, dan 90 detik saat menunggu di kandang.
+
+Server memercayai HP tuan rumah. Itu cukup untuk main dengan teman, tetapi pemain yang mengutak-atik kode bisa curang. Untuk peringkat umum, laga harus dihitung di server.
+
+## Memasang di internet
+
+Cara lewat dashboard Cloudflare, tanpa komputer:
+
+1. Buat akun gratis di [dash.cloudflare.com](https://dash.cloudflare.com).
+2. Buka **Workers & Pages**.
+3. Pilih **Create application**.
+4. Pilih **GitHub**.
+5. Pilih repo `dombarbar`.
+6. Pakai nama `dombarbar`. Nama ini harus sama dengan `name` di `wrangler.jsonc`.
+7. Tekan **Save and Deploy**.
+8. Buka alamat `workers.dev` yang muncul.
+
+Setelah itu, setiap push ke `main` memasang versi baru.
+
+Cara lewat terminal: jalankan `npx wrangler login`, lalu `npm run deploy`.
 
 ## Tes
 
 ```sh
-node uji/keseimbangan.js
+npm run dev                 # biarkan berjalan di terminal lain
+npm test                    # keseimbangan domba dan server
 
 pip install playwright
 playwright install chromium
-python3 uji/online.py 90     # 90 = jeda jaringan tiruan dalam milidetik
+python3 tests/connection.py                     # link undangan dan putus sambung
+python3 tests/online.py http://127.0.0.1:8787   # laga tiga pemain di server
+python3 tests/online.py 90                      # laga dengan jeda jaringan tiruan 90 ms
 ```
 
 ## Lisensi font
 
-Rammetto One (`judul.woff2`) dan Baloo 2 (`baloo-*.woff2`) memakai SIL Open Font License 1.1. Teks lisensinya ada di folder `lisensi-font`.
+Rammetto One (`title.woff2`) dan Baloo 2 (`baloo-*.woff2`) memakai SIL Open Font License 1.1. Teks lisensinya ada di folder `font-licenses`.

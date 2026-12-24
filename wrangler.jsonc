@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "dombarbar",
+  "main": "server/index.js",
+  "compatibility_date": "2026-12-01",
+  // Game files are served from the root folder. Files that must not be served are in .assetsignore.
+  "assets": { "directory": ".", "binding": "ASSETS", "run_worker_first": ["/ws"] },
+  "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }],
+}

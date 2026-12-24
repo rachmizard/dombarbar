@@ -1,197 +1,1088 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="id">
-<head>
-<meta charset="utf-8">
-<title>Dombarbar</title>
-<meta name="claude:search" content="Dombarbar is a two-player ram-butting fighting game in Indonesian. Players pick and dress up one of six rams, hold a button to charge power, release to headbutt, block, and use a special skill to empty the rival's health bar. Play online from separate phones in a shared pen, side by side on one phone, or against the computer. Bright cartoon village arena with crowd, bunting and a volcano; an arcade versus fighter like Street Fighter with sheep.">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<style>
-@font-face{font-family:"Rammetto One";src:url(judul.woff2) format("woff2");font-display:swap}
-@font-face{font-family:"Baloo 2";font-weight:500;src:url(baloo-500.woff2) format("woff2");font-display:swap}
-@font-face{font-family:"Baloo 2";font-weight:700;src:url(baloo-700.woff2) format("woff2");font-display:swap}
-@font-face{font-family:"Baloo 2";font-weight:800;src:url(baloo-800.woff2) format("woff2");font-display:swap}
-:root{color-scheme:light;--ink:#2b1420;--kain:#fffdf4;--merah:#e3263a;--biru:#1b62c4;--kuning:#ffcf1f;--hijau:#1f9e55;--abu:#7d6a70;--judul:"Rammetto One","Baloo 2",system-ui,sans-serif}
-*{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
-html,body{height:100%}
-body{margin:0;overflow:hidden;background:#27a9cf;color:var(--ink);font:500 16px/1.4 "Baloo 2",system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
-#main{position:fixed;inset:0;overflow:hidden}
-#layar{position:absolute;inset:0;width:100%;height:100%;display:block}
-h2,h3,p{margin:0}
-h2{font:400 24px/1.1 var(--judul)}
-button,input{font:inherit;color:inherit}
-button{cursor:pointer;touch-action:manipulation}
-button:focus-visible,input:focus-visible{outline:4px solid var(--biru);outline-offset:2px}
-.tbl{min-height:52px;padding:8px 18px 12px;border:3px solid var(--ink);border-radius:16px;background:var(--kain);font-weight:800;font-size:18px;line-height:1.15;box-shadow:inset 0 -6px 0 rgba(43,20,32,.18);text-align:center}
-.tbl:active{transform:translateY(2px);box-shadow:inset 0 -3px 0 rgba(43,20,32,.18)}
-.tbl small{display:block;font-weight:500;font-size:14px}
-.merah{background:var(--merah);color:#fff}.biru{background:var(--biru);color:#fff}.kuning{background:var(--kuning)}.hijau{background:#167d42;color:#fff}
-.tbl:disabled{background:#ddd2c8;color:#6d5a60;cursor:default}
-.panel{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:100%;max-width:560px;max-height:66%;overflow-y:auto;background:var(--kain);border:3px solid var(--ink);border-bottom:0;border-radius:24px 24px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom));display:grid;gap:12px;touch-action:pan-y}
-.baris{display:flex;gap:10px;align-items:center}.baris>.tbl{flex:1}
-.kepala{display:flex;align-items:center;gap:10px}.kepala h2{flex:1}
-.ikon{flex:none;width:44px;height:44px;border:3px solid var(--ink);border-radius:14px;background:var(--kain);display:grid;place-items:center;padding:0}
-.ikon svg{width:22px;height:22px;fill:none;stroke:var(--ink);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-@media(min-width:620px){.panel{bottom:20px;border-bottom:3px solid var(--ink);border-radius:24px}}
-@media(orientation:landscape) and (max-height:560px){.panel{left:auto;right:0;top:0;bottom:0;transform:none;width:52%;max-width:460px;max-height:none;border-radius:24px 0 0 24px;border:3px solid var(--ink);border-right:0;align-content:start}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-</style>
-</head>
-<body>
-<div id="main">
-<canvas id="layar" role="img" aria-label="Arena laga domba di kaki gunung, dikelilingi penonton"></canvas>
+  <head>
+    <meta charset="utf-8" />
+    <title>Dombarbar</title>
+    <meta
+      name="claude:search"
+      content="Dombarbar is a two-player ram-butting fighting game in Indonesian. Players pick and dress up one of six rams, hold a button to charge power, release to headbutt, block, and use a special skill to empty the rival's health bar. Play online from separate phones in a shared pen, side by side on one phone, or against the computer. Bright cartoon village arena with crowd, bunting and a volcano; an arcade versus fighter like Street Fighter with sheep."
+    />
+    <meta
+      name="description"
+      content="Game adu seruduk 1 lawan 1. Pilih domba, kumpulkan power, seruduk temanmu."
+    />
+    <meta property="og:title" content="Dombarbar" />
+    <meta
+      property="og:description"
+      content="Game adu seruduk 1 lawan 1. Pilih domba, kumpulkan power, seruduk temanmu."
+    />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"
+    />
+    <style>
+      @font-face {
+        font-family: "Rammetto One";
+        src: url(title.woff2) format("woff2");
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Baloo 2";
+        font-weight: 500;
+        src: url(baloo-500.woff2) format("woff2");
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Baloo 2";
+        font-weight: 700;
+        src: url(baloo-700.woff2) format("woff2");
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "Baloo 2";
+        font-weight: 800;
+        src: url(baloo-800.woff2) format("woff2");
+        font-display: swap;
+      }
+      :root {
+        color-scheme: light;
+        --ink: #2b1420;
+        --cloth: #fffdf4;
+        --red: #e3263a;
+        --blue: #1b62c4;
+        --yellow: #ffcf1f;
+        --green: #1f9e55;
+        --gray: #7d6a70;
+        --title-font: "Rammetto One", "Baloo 2", system-ui, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #27a9cf;
+        color: var(--ink);
+        font:
+          500 16px/1.4 "Baloo 2",
+          system-ui,
+          sans-serif;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
+        overscroll-behavior: none;
+      }
+      #main {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+      }
+      #stage {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+      h2 {
+        font: 400 24px/1.1 var(--title-font);
+      }
+      button,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+        touch-action: manipulation;
+      }
+      button:focus-visible,
+      input:focus-visible {
+        outline: 4px solid var(--blue);
+        outline-offset: 2px;
+      }
+      .button {
+        min-height: 52px;
+        padding: 8px 18px 12px;
+        border: 3px solid var(--ink);
+        border-radius: 16px;
+        background: var(--cloth);
+        font-weight: 800;
+        font-size: 18px;
+        line-height: 1.15;
+        box-shadow: inset 0 -6px 0 rgba(43, 20, 32, 0.18);
+        text-align: center;
+      }
+      .button:active {
+        transform: translateY(2px);
+        box-shadow: inset 0 -3px 0 rgba(43, 20, 32, 0.18);
+      }
+      .button small {
+        display: block;
+        font-weight: 500;
+        font-size: 14px;
+      }
+      .red {
+        background: var(--red);
+        color: #fff;
+      }
+      .blue {
+        background: var(--blue);
+        color: #fff;
+      }
+      .yellow {
+        background: var(--yellow);
+      }
+      .green {
+        background: #167d42;
+        color: #fff;
+      }
+      .button:disabled {
+        background: #ddd2c8;
+        color: #6d5a60;
+        cursor: default;
+      }
+      .panel {
+        position: absolute;
+        left: 50%;
+        bottom: 0;
+        transform: translateX(-50%);
+        width: 100%;
+        max-width: 560px;
+        max-height: 66%;
+        overflow-y: auto;
+        background: var(--cloth);
+        border: 3px solid var(--ink);
+        border-bottom: 0;
+        border-radius: 24px 24px 0 0;
+        padding: 16px 16px max(16px, env(safe-area-inset-bottom));
+        display: grid;
+        gap: 12px;
+        touch-action: pan-y;
+      }
+      .row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .row > .button {
+        flex: 1;
+      }
+      .panel-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .panel-header h2 {
+        flex: 1;
+      }
+      .icon-button {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        border: 3px solid var(--ink);
+        border-radius: 14px;
+        background: var(--cloth);
+        display: grid;
+        place-items: center;
+        padding: 0;
+      }
+      .icon-button svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: var(--ink);
+        stroke-width: 3;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      @media (min-width: 620px) {
+        .panel {
+          bottom: 20px;
+          border-bottom: 3px solid var(--ink);
+          border-radius: 24px;
+        }
+      }
+      @media (orientation: landscape) and (max-height: 560px) {
+        .panel {
+          left: auto;
+          right: 0;
+          top: 0;
+          bottom: 0;
+          transform: none;
+          width: 52%;
+          max-width: 460px;
+          max-height: none;
+          border-radius: 24px 0 0 24px;
+          border: 3px solid var(--ink);
+          border-right: 0;
+          align-content: start;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="main">
+      <canvas
+        id="stage"
+        role="img"
+        aria-label="Arena laga domba di kaki gunung, dikelilingi penonton"
+      ></canvas>
 
-<style>
-#papan{position:absolute;left:50%;top:max(10px,2.5%);transform:translateX(-50%);width:min(94%,520px);pointer-events:none;filter:none}
-#papan svg{display:block;width:100%;height:auto;overflow:visible}
-@media(orientation:landscape) and (max-height:560px){#papan{left:24%;width:44%}}
-</style>
-<h1 id="papan" style="margin:0" aria-label="Dombarbar"><svg viewBox="0 0 520 170" aria-hidden="true">
-<path d="M-60 -30 28 34M580 -30 492 34" stroke="#2b1420" stroke-width="5"/>
-<path d="M22 30Q140 12 260 26T498 28Q490 86 502 146Q380 164 260 150T18 148Q30 88 22 30Z" fill="#fffdf4" stroke="#2b1420" stroke-width="6" stroke-linejoin="round"/>
-<path d="M34 134Q150 148 262 136T488 132" fill="none" stroke="#1f9e55" stroke-width="7" stroke-linecap="round"/>
-<path d="M36 44Q140 28 260 42T486 42" fill="none" stroke="#ffcf1f" stroke-width="7" stroke-linecap="round"/>
-<g font-family="'Rammetto One','Baloo 2',sans-serif" font-size="64" text-anchor="middle" transform="rotate(-1.5 260 90)">
-<text x="260" y="114" fill="#2b1420" stroke="#2b1420" stroke-width="13" stroke-linejoin="round" textLength="432" lengthAdjust="spacingAndGlyphs">Dombarbar</text>
-<text x="260" y="109" fill="#e3263a" stroke="#ffcf1f" stroke-width="7" stroke-linejoin="round" paint-order="stroke" textLength="432" lengthAdjust="spacingAndGlyphs">Dombarbar</text></g>
-<circle cx="32" cy="38" r="5" fill="#2b1420"/><circle cx="488" cy="38" r="5" fill="#2b1420"/></svg></h1>
+      <style>
+        #sign {
+          position: absolute;
+          left: 50%;
+          top: max(10px, 2.5%);
+          transform: translateX(-50%);
+          width: min(94%, 520px);
+          pointer-events: none;
+          filter: none;
+        }
+        #sign svg {
+          display: block;
+          width: 100%;
+          height: auto;
+          overflow: visible;
+        }
+        @media (orientation: landscape) and (max-height: 560px) {
+          #sign {
+            left: 24%;
+            width: 44%;
+          }
+        }
+      </style>
+      <h1 id="sign" style="margin: 0" aria-label="Dombarbar">
+        <svg viewBox="0 0 520 170" aria-hidden="true">
+          <path d="M-60 -30 28 34M580 -30 492 34" stroke="#2b1420" stroke-width="5" />
+          <path
+            d="M22 30Q140 12 260 26T498 28Q490 86 502 146Q380 164 260 150T18 148Q30 88 22 30Z"
+            fill="#fffdf4"
+            stroke="#2b1420"
+            stroke-width="6"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M34 134Q150 148 262 136T488 132"
+            fill="none"
+            stroke="#1f9e55"
+            stroke-width="7"
+            stroke-linecap="round"
+          />
+          <path
+            d="M36 44Q140 28 260 42T486 42"
+            fill="none"
+            stroke="#ffcf1f"
+            stroke-width="7"
+            stroke-linecap="round"
+          />
+          <g
+            font-family="'Rammetto One','Baloo 2',sans-serif"
+            font-size="64"
+            text-anchor="middle"
+            transform="rotate(-1.5 260 90)"
+          >
+            <text
+              x="260"
+              y="114"
+              fill="#2b1420"
+              stroke="#2b1420"
+              stroke-width="13"
+              stroke-linejoin="round"
+              textLength="432"
+              lengthAdjust="spacingAndGlyphs"
+            >
+              Dombarbar
+            </text>
+            <text
+              x="260"
+              y="109"
+              fill="#e3263a"
+              stroke="#ffcf1f"
+              stroke-width="7"
+              stroke-linejoin="round"
+              paint-order="stroke"
+              textLength="432"
+              lengthAdjust="spacingAndGlyphs"
+            >
+              Dombarbar
+            </text>
+          </g>
+          <circle cx="32" cy="38" r="5" fill="#2b1420" />
+          <circle cx="488" cy="38" r="5" fill="#2b1420" />
+        </svg>
+      </h1>
 
-<section id="menu" class="panel">
-  <button class="tbl merah" id="bOnline">Main online<small>Lawan teman, HP masing-masing</small></button>
-  <div class="baris">
-    <button class="tbl biru" id="bLokal">Berdua<small>Satu HP</small></button>
-    <button class="tbl kuning" id="bCpu">Sendiri<small>Lawan komputer</small></button>
-  </div>
-  <div class="baris"><button class="tbl" id="bCara">Cara main</button><button class="ikon" id="bSuara" aria-label="Suara" style="width:52px;height:52px"></button></div>
-</section>
+      <section id="menu" class="panel">
+        <button class="button red" id="online-button">
+          Main online<small>Lawan teman, HP masing-masing</small>
+        </button>
+        <div class="row">
+          <button class="button blue" id="local-button">Berdua<small>Satu HP</small></button>
+          <button class="button yellow" id="cpu-button">
+            Sendiri<small>Lawan komputer</small>
+          </button>
+        </div>
+        <div class="row">
+          <button class="button" id="help-button">Cara main</button>
+          <button
+            class="icon-button"
+            id="sound-button"
+            aria-label="Suara"
+            style="width: 52px; height: 52px"
+          ></button>
+        </div>
+      </section>
 
-<style>
-#rams{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
-#rams button{border:3px solid transparent;border-radius:14px;background:#d9f0ea;padding:2px 0 4px;font-size:13px;font-weight:700;line-height:1.1}
-#rams canvas{display:block;width:100%;aspect-ratio:1/.86}
-#rams [aria-pressed=true]{border-color:var(--ink);background:var(--kuning)}
-#info{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:6px 14px;align-items:start}
-#info h3{font:400 20px/1.1 var(--judul)}#info p{font-size:15px;line-height:1.25}
-.ukur{display:grid;grid-template-columns:62px 1fr;gap:3px 8px;align-items:center;font-size:14px;line-height:1.2}
-.ukur i{height:10px;border:2px solid var(--ink);border-radius:6px;background:#eadfd2;overflow:hidden;display:block}.ukur b{display:block;height:100%;background:var(--merah)}
-#wol{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:4px}
-#wol button{height:44px;border:0;background:none;padding:3px}#wol span{display:block;height:100%;border:3px solid var(--ink);border-radius:12px}
-#wol [aria-pressed=true] span{box-shadow:0 0 0 3px var(--kain),0 0 0 6px var(--merah)}
-.geser{display:flex;gap:6px;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none;touch-action:pan-x}
-.cip{flex:none;min-height:44px;padding:6px 14px;border:3px solid var(--ink);border-radius:22px;background:var(--kain);font-weight:700}
-.cip[aria-pressed=true]{background:var(--ink);color:#fff}
-#nama{flex:1;height:48px;padding:0 14px;border:3px solid var(--ink);border-radius:14px;background:#fff;font-weight:700;-webkit-user-select:text;user-select:text}
-#aksi{position:sticky;bottom:-16px;margin:0 -16px -16px;padding:10px 16px max(16px,env(safe-area-inset-bottom));background:var(--kain);box-shadow:0 -10px 12px -2px var(--kain);z-index:1}
-#pilih{max-height:73%;gap:10px}
-@media(orientation:landscape) and (max-height:560px){#pilih{max-height:none}}
-#lv{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-@media(max-width:430px){#rams{grid-template-columns:repeat(3,minmax(0,1fr))}#rams button{display:grid;grid-template-columns:54px 1fr;align-items:center;text-align:left;padding:2px 4px}#info{gap:4px 10px}}
-@media(max-width:385px){#rams button{grid-template-columns:42px 1fr}}
-</style>
-<section id="pilih" class="panel" hidden>
-  <div class="kepala"><button class="ikon" id="bBalik" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><h2 id="jdPilih">Pilih domba</h2></div>
-  <div id="rams"></div>
-  <div id="info"></div>
-  <div id="lv" role="group" aria-label="Tingkat lawan"></div>
-  <div id="wol" role="group" aria-label="Warna bulu"></div>
-  <div id="hias" class="geser" role="group" aria-label="Hiasan"></div>
-  <div class="baris" id="aksi"><input id="nama" maxlength="12" placeholder="Namamu" aria-label="Nama pemain" autocomplete="off" spellcheck="false"><button class="tbl merah" id="bLanjut">Adu!</button></div>
-</section>
+      <style>
+        #ram-list {
+          display: grid;
+          grid-template-columns: repeat(6, minmax(0, 1fr));
+          gap: 6px;
+        }
+        #ram-list button {
+          border: 3px solid transparent;
+          border-radius: 14px;
+          background: #d9f0ea;
+          padding: 2px 0 4px;
+          font-size: 13px;
+          font-weight: 700;
+          line-height: 1.1;
+        }
+        #ram-list canvas {
+          display: block;
+          width: 100%;
+          aspect-ratio: 1/0.86;
+        }
+        #ram-list [aria-pressed="true"] {
+          border-color: var(--ink);
+          background: var(--yellow);
+        }
+        #ram-info {
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+          gap: 6px 14px;
+          align-items: start;
+        }
+        #ram-info h3 {
+          font: 400 20px/1.1 var(--title-font);
+        }
+        #ram-info p {
+          font-size: 15px;
+          line-height: 1.25;
+        }
+        .stats {
+          display: grid;
+          grid-template-columns: 62px 1fr;
+          gap: 3px 8px;
+          align-items: center;
+          font-size: 14px;
+          line-height: 1.2;
+        }
+        .stats i {
+          height: 10px;
+          border: 2px solid var(--ink);
+          border-radius: 6px;
+          background: #eadfd2;
+          overflow: hidden;
+          display: block;
+        }
+        .stats b {
+          display: block;
+          height: 100%;
+          background: var(--red);
+        }
+        #wools {
+          display: grid;
+          grid-template-columns: repeat(8, minmax(0, 1fr));
+          gap: 4px;
+        }
+        #wools button {
+          height: 44px;
+          border: 0;
+          background: none;
+          padding: 3px;
+        }
+        #wools span {
+          display: block;
+          height: 100%;
+          border: 3px solid var(--ink);
+          border-radius: 12px;
+        }
+        #wools [aria-pressed="true"] span {
+          box-shadow:
+            0 0 0 3px var(--cloth),
+            0 0 0 6px var(--red);
+        }
+        .scroller {
+          display: flex;
+          gap: 6px;
+          overflow-x: auto;
+          margin-inline: -16px;
+          padding-inline: 16px;
+          scrollbar-width: none;
+          touch-action: pan-x;
+        }
+        .chip {
+          flex: none;
+          min-height: 44px;
+          padding: 6px 14px;
+          border: 3px solid var(--ink);
+          border-radius: 22px;
+          background: var(--cloth);
+          font-weight: 700;
+        }
+        .chip[aria-pressed="true"] {
+          background: var(--ink);
+          color: #fff;
+        }
+        #player-name {
+          flex: 1;
+          height: 48px;
+          padding: 0 14px;
+          border: 3px solid var(--ink);
+          border-radius: 14px;
+          background: #fff;
+          font-weight: 700;
+          -webkit-user-select: text;
+          user-select: text;
+        }
+        #select-actions {
+          position: sticky;
+          bottom: -16px;
+          margin: 0 -16px -16px;
+          padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+          background: var(--cloth);
+          box-shadow: 0 -10px 12px -2px var(--cloth);
+          z-index: 1;
+        }
+        #select {
+          max-height: 73%;
+          gap: 10px;
+        }
+        @media (orientation: landscape) and (max-height: 560px) {
+          #select {
+            max-height: none;
+          }
+        }
+        #difficulty {
+          display: grid;
+          grid-template-columns: repeat(3, 1fr);
+          gap: 6px;
+        }
+        @media (max-width: 430px) {
+          #ram-list {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+          }
+          #ram-list button {
+            display: grid;
+            grid-template-columns: 54px 1fr;
+            align-items: center;
+            text-align: left;
+            padding: 2px 4px;
+          }
+          #ram-info {
+            gap: 4px 10px;
+          }
+        }
+        @media (max-width: 385px) {
+          #ram-list button {
+            grid-template-columns: 42px 1fr;
+          }
+        }
+      </style>
+      <section id="select" class="panel" hidden>
+        <div class="panel-header">
+          <button class="icon-button" id="select-back-button" aria-label="Kembali">
+            <svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg>
+          </button>
+          <h2 id="select-title">Pilih domba</h2>
+        </div>
+        <div id="ram-list"></div>
+        <div id="ram-info"></div>
+        <div id="difficulty" role="group" aria-label="Tingkat lawan"></div>
+        <div id="wools" role="group" aria-label="Warna bulu"></div>
+        <div id="accessories" class="scroller" role="group" aria-label="Hiasan"></div>
+        <div class="row" id="select-actions">
+          <input
+            id="player-name"
+            maxlength="12"
+            placeholder="Namamu"
+            aria-label="Nama pemain"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button class="button red" id="select-confirm-button">Adu!</button>
+        </div>
+      </section>
 
-<style>
-.daftar{display:grid;gap:8px}
-.kartu{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:3px solid var(--ink);border-radius:16px;background:#d9f0ea;padding:6px 12px 6px 6px;font-size:16px;min-height:60px}
-.kartu canvas{flex:none;width:62px;height:52px}.kartu div{flex:1;line-height:1.2}.kartu b{display:block;font-weight:800;font-size:17px;overflow-wrap:anywhere}
-.kartu em{font-style:normal;font-weight:800;border-radius:10px;padding:3px 10px;background:var(--kain);border:2px solid var(--ink);font-size:14px;white-space:nowrap}
-.kartu em.ya{background:#167d42;color:#fff}
-#netInfo,#ruangInfo{font-size:16px}
-claude-share{display:block}claude-share .tbl{width:100%}
-</style>
-<section id="online" class="panel" hidden>
-  <div class="kepala"><button class="ikon" id="bBalik2" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><h2>Main online</h2></div>
-  <p id="netInfo" role="status"></p>
-  <div id="kandang" class="daftar"></div>
-  <button class="tbl merah" id="bBuat">Buka kandang baru</button>
-  <claude-share hidden><button class="tbl">Undang teman</button></claude-share>
-</section>
+      <style>
+        .card-list {
+          display: grid;
+          gap: 8px;
+        }
+        .card {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          width: 100%;
+          text-align: left;
+          border: 3px solid var(--ink);
+          border-radius: 16px;
+          background: #d9f0ea;
+          padding: 6px 12px 6px 6px;
+          font-size: 16px;
+          min-height: 60px;
+        }
+        .card canvas {
+          flex: none;
+          width: 62px;
+          height: 52px;
+        }
+        .card div {
+          flex: 1;
+          line-height: 1.2;
+        }
+        .card b {
+          display: block;
+          font-weight: 800;
+          font-size: 17px;
+          overflow-wrap: anywhere;
+        }
+        .card em {
+          font-style: normal;
+          font-weight: 800;
+          border-radius: 10px;
+          padding: 3px 10px;
+          background: var(--cloth);
+          border: 2px solid var(--ink);
+          font-size: 14px;
+          white-space: nowrap;
+        }
+        .card em.positive {
+          background: #167d42;
+          color: #fff;
+        }
+        #online-status,
+        #pen-status {
+          font-size: 16px;
+          overflow-wrap: anywhere;
+          -webkit-user-select: text;
+          user-select: text;
+        }
+        claude-share {
+          display: block;
+        }
+        claude-share .button {
+          width: 100%;
+        }
+      </style>
+      <section id="online" class="panel" hidden>
+        <div class="panel-header">
+          <button class="icon-button" id="online-back-button" aria-label="Kembali">
+            <svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg>
+          </button>
+          <h2>Main online</h2>
+        </div>
+        <p id="online-status" role="status"></p>
+        <div id="pen-list" class="card-list"></div>
+        <button class="button red" id="create-pen-button">Buka kandang baru</button>
+        <claude-share hidden><button class="button">Undang teman</button></claude-share>
+      </section>
 
-<section id="ruang" class="panel" hidden>
-  <div class="kepala"><button class="ikon" id="bKeluarRuang" aria-label="Keluar kandang"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button><h2 id="jdRuang" style="font-size:20px"></h2></div>
-  <p id="ruangInfo" role="status"></p>
-  <div id="antre" class="daftar"></div>
-  <button class="tbl merah" id="bSiap">Siap adu</button>
-  <div class="baris"><button class="tbl" id="bGanti">Ganti domba</button></div>
-  <claude-share hidden><button class="tbl">Undang teman</button></claude-share>
-</section>
+      <section id="pen" class="panel" hidden>
+        <div class="panel-header">
+          <button class="icon-button" id="leave-pen-button" aria-label="Keluar kandang">
+            <svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg>
+          </button>
+          <h2 id="pen-title" style="font-size: 20px"></h2>
+        </div>
+        <p id="pen-status" role="status"></p>
+        <div id="queue" class="card-list"></div>
+        <button class="button red" id="ready-button">Siap adu</button>
+        <div class="row">
+          <button class="button" id="change-ram-button">Ganti domba</button>
+          <button class="button" id="invite-button" hidden>Undang teman</button>
+        </div>
+        <claude-share hidden><button class="button">Undang teman</button></claude-share>
+      </section>
 
-<style>
-#hud{position:absolute;inset:0 0 auto;padding:max(8px,env(safe-area-inset-top)) 10px 0;display:grid;grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr);gap:8px;pointer-events:none;max-width:980px;margin:auto}
-.sisi{display:grid;gap:4px;align-content:start}
-.sisi.kn{direction:rtl}.sisi.kn *{direction:ltr}
-.nm{display:flex;gap:6px;align-items:center;font-weight:800;font-size:16px;line-height:1.1;color:#fff;text-shadow:0 2px 0 var(--ink),2px 0 0 var(--ink),-2px 0 0 var(--ink),0 -2px 0 var(--ink)}
-.kn .nm{flex-direction:row-reverse}.nm span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pip{display:flex;gap:3px;margin-inline-start:auto}.kn .pip{margin-inline:0 auto}.pip i{width:14px;height:14px;border:3px solid var(--ink);border-radius:50%;background:var(--kain)}.pip i.w{background:var(--kuning)}
-.darah{position:relative;height:24px;border:3px solid var(--ink);border-radius:9px;background:#5a2a34;overflow:hidden}
-.darah b,.darah u,.tipis b{position:absolute;inset:0;transform-origin:0 50%;display:block}.kn .darah b,.kn .darah u,.kn .tipis b{transform-origin:100% 50%}
-.darah u{background:#fff}.darah b{background:var(--merah);box-shadow:inset 0 6px 0 rgba(255,255,255,.28)}.kn .darah b{background:#2f7fe6}
-.tipis{position:relative;height:11px;width:78%;border:3px solid var(--ink);border-radius:6px;background:#4b3a40;overflow:hidden}.tipis b{background:#7be08d}.tipis.sk{width:62%}.tipis.sk b{background:var(--kuning)}
-.jam{display:grid;justify-items:center;gap:4px}
-#jam{width:62px;height:46px;border:3px solid var(--ink);border-radius:14px;background:var(--kain);font:400 22px/40px var(--judul);text-align:center}
-#bJeda{pointer-events:auto;height:44px;width:44px}
-#pads{position:absolute;inset:auto 0 0;display:flex;padding:0 10px max(14px,env(safe-area-inset-bottom));gap:12px;touch-action:none;max-width:1100px;margin:auto}
-.pad{flex:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);grid-template-rows:74px 74px;gap:8px;max-width:420px;margin:auto}
-.pad button{touch-action:none;border:4px solid var(--ink);border-radius:20px;font-weight:800;font-size:17px;line-height:1.1;padding:4px;box-shadow:inset 0 -8px 0 rgba(43,20,32,.2);background:var(--kain)}
-.pad button.tekan{box-shadow:inset 0 5px 0 rgba(43,20,32,.25)}
-.pad small{display:block;font-size:13px;font-weight:500}
-.pad .s{grid-row:1/3;grid-column:2;font:400 21px/1.15 var(--judul);color:#fff;background:linear-gradient(to top,#ff9d1e calc(var(--p,0)*1%),var(--w) 0);--w:var(--merah);border-radius:28px}
-.pad .s small{font:500 14px/1.2 "Baloo 2",sans-serif}
-.pad.p2 .s{--w:var(--biru)}.pad .s.mantap{background:#fff;color:var(--ink)}
-.pad .t{grid-column:1;grid-row:2}.pad .k{grid-column:1;grid-row:1;background:linear-gradient(to right,var(--kuning) calc(var(--m,0)*1%),#cbbfae 0)}
-.pad .k.penuh{animation:kedip .5s infinite alternate}@keyframes kedip{to{background-color:#fff;transform:scale(1.04)}}
-@media(min-height:640px){.pad{grid-template-rows:88px 88px}}
-#pads.dua{gap:14px}#pads.dua .pad{gap:6px;grid-template-rows:80px 80px;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}#pads.dua .pad button{font-size:14px}#pads.dua .pad .s{font-size:clamp(13px,3.6vw,18px)}#pads.dua .pad.p2{direction:rtl}#pads.dua small{font-size:13px;direction:ltr}
-#nonton{margin:auto;padding:10px 18px;border:3px solid var(--ink);border-radius:14px;background:var(--kain);font-weight:700}
-#teriak{position:absolute;left:0;right:0;top:27%;text-align:center;pointer-events:none;font:400 clamp(38px,11vw,84px)/1 var(--judul);color:#fff;--o:var(--ink);text-shadow:0 5px 0 var(--o),4px 0 0 var(--o),-4px 0 0 var(--o),0 -4px 0 var(--o),3px 3px 0 var(--o),-3px 3px 0 var(--o),3px -3px 0 var(--o),-3px -3px 0 var(--o);opacity:0;padding:0 12px;overflow-wrap:anywhere}
-#teriak.main{animation:teriak var(--d,1.1s) cubic-bezier(.2,1.6,.4,1) both}@keyframes teriak{0%{opacity:0;transform:scale(2)}18%{opacity:1;transform:scale(1)}80%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.92)}}
-@media(orientation:landscape) and (max-height:560px){.pad,#pads.dua .pad{margin:0 0 0 auto;max-width:300px;grid-template-rows:56px 56px}#pads.dua .pad{margin:0}#pads.dua{justify-content:space-between}}
-</style>
-<div id="hud" hidden>
-  <div class="sisi"><div class="nm"><span></span><div class="pip"><i></i><i></i></div></div><div class="darah"><u></u><b></b></div><div class="tipis"><b></b></div><div class="tipis sk"><b></b></div></div>
-  <div class="jam"><div id="jam">60</div><button class="ikon" id="bJeda" aria-label="Jeda"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button></div>
-  <div class="sisi kn"><div class="nm"><span></span><div class="pip"><i></i><i></i></div></div><div class="darah"><u></u><b></b></div><div class="tipis"><b></b></div><div class="tipis sk"><b></b></div></div>
-</div>
-<div id="teriak" role="status"></div>
-<div id="pads" hidden></div>
+      <style>
+        #hud {
+          position: absolute;
+          inset: 0 0 auto;
+          padding: max(8px, env(safe-area-inset-top)) 10px 0;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) 62px minmax(0, 1fr);
+          gap: 8px;
+          pointer-events: none;
+          max-width: 980px;
+          margin: auto;
+        }
+        .side {
+          display: grid;
+          gap: 4px;
+          align-content: start;
+        }
+        .side.right {
+          direction: rtl;
+        }
+        .side.right * {
+          direction: ltr;
+        }
+        .name-row {
+          display: flex;
+          gap: 6px;
+          align-items: center;
+          font-weight: 800;
+          font-size: 16px;
+          line-height: 1.1;
+          color: #fff;
+          text-shadow:
+            0 2px 0 var(--ink),
+            2px 0 0 var(--ink),
+            -2px 0 0 var(--ink),
+            0 -2px 0 var(--ink);
+        }
+        .right .name-row {
+          flex-direction: row-reverse;
+        }
+        .name-row span {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .pip {
+          display: flex;
+          gap: 3px;
+          margin-inline-start: auto;
+        }
+        .right .pip {
+          margin-inline: 0 auto;
+        }
+        .pip i {
+          width: 14px;
+          height: 14px;
+          border: 3px solid var(--ink);
+          border-radius: 50%;
+          background: var(--cloth);
+        }
+        .pip i.won {
+          background: var(--yellow);
+        }
+        .health {
+          position: relative;
+          height: 24px;
+          border: 3px solid var(--ink);
+          border-radius: 9px;
+          background: #5a2a34;
+          overflow: hidden;
+        }
+        .health b,
+        .health u,
+        .meter b {
+          position: absolute;
+          inset: 0;
+          transform-origin: 0 50%;
+          display: block;
+        }
+        .right .health b,
+        .right .health u,
+        .right .meter b {
+          transform-origin: 100% 50%;
+        }
+        .health u {
+          background: #fff;
+        }
+        .health b {
+          background: var(--red);
+          box-shadow: inset 0 6px 0 rgba(255, 255, 255, 0.28);
+        }
+        .right .health b {
+          background: #2f7fe6;
+        }
+        .meter {
+          position: relative;
+          height: 11px;
+          width: 78%;
+          border: 3px solid var(--ink);
+          border-radius: 6px;
+          background: #4b3a40;
+          overflow: hidden;
+        }
+        .meter b {
+          background: #7be08d;
+        }
+        .meter.skill-meter {
+          width: 62%;
+        }
+        .meter.skill-meter b {
+          background: var(--yellow);
+        }
+        .clock-column {
+          display: grid;
+          justify-items: center;
+          gap: 4px;
+        }
+        #clock {
+          width: 62px;
+          height: 46px;
+          border: 3px solid var(--ink);
+          border-radius: 14px;
+          background: var(--cloth);
+          font: 400 22px/40px var(--title-font);
+          text-align: center;
+        }
+        #pause-button {
+          pointer-events: auto;
+          height: 44px;
+          width: 44px;
+        }
+        #pads {
+          position: absolute;
+          inset: auto 0 0;
+          display: flex;
+          padding: 0 10px max(14px, env(safe-area-inset-bottom));
+          gap: 12px;
+          touch-action: none;
+          max-width: 1100px;
+          margin: auto;
+        }
+        .pad {
+          flex: 1;
+          display: grid;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+          grid-template-rows: 74px 74px;
+          gap: 8px;
+          max-width: 420px;
+          margin: auto;
+        }
+        .pad button {
+          touch-action: none;
+          border: 4px solid var(--ink);
+          border-radius: 20px;
+          font-weight: 800;
+          font-size: 17px;
+          line-height: 1.1;
+          padding: 4px;
+          box-shadow: inset 0 -8px 0 rgba(43, 20, 32, 0.2);
+          background: var(--cloth);
+        }
+        .pad button.pressed {
+          box-shadow: inset 0 5px 0 rgba(43, 20, 32, 0.25);
+        }
+        .pad small {
+          display: block;
+          font-size: 13px;
+          font-weight: 500;
+        }
+        .pad .strike {
+          grid-row: 1/3;
+          grid-column: 2;
+          font: 400 21px/1.15 var(--title-font);
+          color: #fff;
+          background: linear-gradient(
+            to top,
+            #ff9d1e calc(var(--power, 0) * 1%),
+            var(--strike-color) 0
+          );
+          --strike-color: var(--red);
+          border-radius: 28px;
+        }
+        .pad .strike small {
+          font:
+            500 14px/1.2 "Baloo 2",
+            sans-serif;
+        }
+        .pad.p2 .strike {
+          --strike-color: var(--blue);
+        }
+        .pad .strike.strong {
+          background: #fff;
+          color: var(--ink);
+        }
+        .pad .guard {
+          grid-column: 1;
+          grid-row: 2;
+        }
+        .pad .skill {
+          grid-column: 1;
+          grid-row: 1;
+          background: linear-gradient(to right, var(--yellow) calc(var(--mp, 0) * 1%), #cbbfae 0);
+        }
+        .pad .skill.full {
+          animation: pulse 0.5s infinite alternate;
+        }
+        @keyframes pulse {
+          to {
+            background-color: #fff;
+            transform: scale(1.04);
+          }
+        }
+        @media (min-height: 640px) {
+          .pad {
+            grid-template-rows: 88px 88px;
+          }
+        }
+        #pads.two-player {
+          gap: 14px;
+        }
+        #pads.two-player .pad {
+          gap: 6px;
+          grid-template-rows: 80px 80px;
+          grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+        }
+        #pads.two-player .pad button {
+          font-size: 14px;
+        }
+        #pads.two-player .pad .strike {
+          font-size: clamp(13px, 3.6vw, 18px);
+        }
+        #pads.two-player .pad.p2 {
+          direction: rtl;
+        }
+        #pads.two-player small {
+          font-size: 13px;
+          direction: ltr;
+        }
+        #spectating {
+          margin: auto;
+          padding: 10px 18px;
+          border: 3px solid var(--ink);
+          border-radius: 14px;
+          background: var(--cloth);
+          font-weight: 700;
+        }
+        #announcement {
+          position: absolute;
+          left: 0;
+          right: 0;
+          top: 27%;
+          text-align: center;
+          pointer-events: none;
+          font: 400 clamp(38px, 11vw, 84px)/1 var(--title-font);
+          color: #fff;
+          --outline: var(--ink);
+          text-shadow:
+            0 5px 0 var(--outline),
+            4px 0 0 var(--outline),
+            -4px 0 0 var(--outline),
+            0 -4px 0 var(--outline),
+            3px 3px 0 var(--outline),
+            -3px 3px 0 var(--outline),
+            3px -3px 0 var(--outline),
+            -3px -3px 0 var(--outline);
+          opacity: 0;
+          padding: 0 12px;
+          overflow-wrap: anywhere;
+        }
+        #announcement.playing {
+          animation: announce var(--duration, 1.1s) cubic-bezier(0.2, 1.6, 0.4, 1) both;
+        }
+        @keyframes announce {
+          0% {
+            opacity: 0;
+            transform: scale(2);
+          }
+          18% {
+            opacity: 1;
+            transform: scale(1);
+          }
+          80% {
+            opacity: 1;
+            transform: scale(1);
+          }
+          100% {
+            opacity: 0;
+            transform: scale(0.92);
+          }
+        }
+        @media (orientation: landscape) and (max-height: 560px) {
+          .pad,
+          #pads.two-player .pad {
+            margin: 0 0 0 auto;
+            max-width: 300px;
+            grid-template-rows: 56px 56px;
+          }
+          #pads.two-player .pad {
+            margin: 0;
+          }
+          #pads.two-player {
+            justify-content: space-between;
+          }
+        }
+      </style>
+      <div id="hud" hidden>
+        <div class="side">
+          <div class="name-row">
+            <span></span>
+            <div class="pip"><i></i><i></i></div>
+          </div>
+          <div class="health"><u></u><b></b></div>
+          <div class="meter"><b></b></div>
+          <div class="meter skill-meter"><b></b></div>
+        </div>
+        <div class="clock-column">
+          <div id="clock">60</div>
+          <button class="icon-button" id="pause-button" aria-label="Jeda">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" /></svg>
+          </button>
+        </div>
+        <div class="side right">
+          <div class="name-row">
+            <span></span>
+            <div class="pip"><i></i><i></i></div>
+          </div>
+          <div class="health"><u></u><b></b></div>
+          <div class="meter"><b></b></div>
+          <div class="meter skill-meter"><b></b></div>
+        </div>
+      </div>
+      <div id="announcement" role="status"></div>
+      <div id="pads" hidden></div>
 
-<style>
-#hasil table{width:100%;border-collapse:collapse;font-size:16px}#hasil td{padding:5px 0;border-top:2px solid #e9dccb;text-align:center;font-weight:700}#hasil td:nth-child(2){font-weight:500}#hasil tr:first-child td{border:0;font-weight:800}
-.tutup{position:absolute;inset:0;background:rgba(43,20,32,.55);display:grid;place-items:center;padding:16px}
-.kotak{width:100%;max-width:440px;max-height:100%;overflow-y:auto;background:var(--kain);border:3px solid var(--ink);border-radius:24px;padding:18px;display:grid;gap:12px}
-.langkah{margin:0;padding:0;list-style:none;display:grid;gap:8px}.langkah li{border-top:2px solid #e9dccb;padding-top:8px}.langkah b{font-weight:800}
-#bPaham{position:sticky;bottom:0}.kotak{line-height:1.3}@media(hover:none){#ketik{display:none}}
-</style>
-<section id="hasil" class="panel" hidden>
-  <h2 id="jdHasil" style="text-align:center"></h2><table id="rekap"></table>
-  <button class="tbl merah" id="bLagi">Adu lagi</button>
-  <div class="baris"><button class="tbl" id="bGanti2">Ganti domba</button><button class="tbl" id="bMenu">Menu</button></div>
-</section>
+      <style>
+        #results table {
+          width: 100%;
+          border-collapse: collapse;
+          font-size: 16px;
+        }
+        #results td {
+          padding: 5px 0;
+          border-top: 2px solid #e9dccb;
+          text-align: center;
+          font-weight: 700;
+        }
+        #results td:nth-child(2) {
+          font-weight: 500;
+        }
+        #results tr:first-child td {
+          border: 0;
+          font-weight: 800;
+        }
+        .overlay {
+          position: absolute;
+          inset: 0;
+          background: rgba(43, 20, 32, 0.55);
+          display: grid;
+          place-items: center;
+          padding: 16px;
+        }
+        .dialog {
+          width: 100%;
+          max-width: 440px;
+          max-height: 100%;
+          overflow-y: auto;
+          background: var(--cloth);
+          border: 3px solid var(--ink);
+          border-radius: 24px;
+          padding: 18px;
+          display: grid;
+          gap: 12px;
+        }
+        .steps {
+          margin: 0;
+          padding: 0;
+          list-style: none;
+          display: grid;
+          gap: 8px;
+        }
+        .steps li {
+          border-top: 2px solid #e9dccb;
+          padding-top: 8px;
+        }
+        .steps b {
+          font-weight: 800;
+        }
+        #help-close-button {
+          position: sticky;
+          bottom: 0;
+        }
+        .dialog {
+          line-height: 1.3;
+        }
+        @media (hover: none) {
+          #keyboard-help {
+            display: none;
+          }
+        }
+      </style>
+      <section id="results" class="panel" hidden>
+        <h2 id="results-title" style="text-align: center"></h2>
+        <table id="results-table"></table>
+        <button class="button red" id="rematch-button">Adu lagi</button>
+        <div class="row">
+          <button class="button" id="results-change-ram-button">Ganti domba</button>
+          <button class="button" id="results-menu-button">Menu</button>
+        </div>
+      </section>
 
-<div id="jeda" class="tutup" hidden><div class="kotak"><h2>Keluar dari laga?</h2><button class="tbl hijau" id="bTerus">Lanjut main</button><button class="tbl" id="bUdah">Keluar</button></div></div>
-<div id="cara" class="tutup" hidden><div class="kotak"><h2>Cara main</h2>
-<ul class="langkah">
-<li><b>Seruduk.</b> Tahan tombol. Power naik, lalu turun lagi. Lepas saat power di puncak untuk seruduk Mantap.</li>
-<li><b>Tangkis.</b> Tahan tombol sebelum lawan sampai. Tangkis tepat sebelum benturan membuat lawan pusing. Lalu serang.</li>
-<li><b>Skill.</b> Bar kuning terisi saat kamu kena atau mengenai lawan. Tekan Skill saat bar penuh.</li>
-<li><b>Tanduk lawan tanduk.</b> Jika dua domba menyeruduk bersamaan, power yang lebih besar menang.</li>
-<li><b>Tenaga.</b> Bar hijau berkurang saat menyeruduk dan menangkis. Tunggu sebentar supaya terisi.</li>
-<li><b>Menang.</b> Habiskan darah lawan. Yang lebih dulu menang dua ronde adalah juara.</li>
-</ul>
-<p id="ketik">Papan ketik: A tangkis, S seruduk, D skill. Pemain 2: J, K, L.</p>
-<button class="tbl merah" id="bPaham">Mengerti</button></div></div>
-</div>
-<script src="sim.js"></script>
-<script src="ram.js"></script>
-<script src="suara.js"></script>
-<script src="game.js"></script>
-</body>
+      <div id="pause" class="overlay" hidden>
+        <div class="dialog">
+          <h2>Keluar dari laga?</h2>
+          <button class="button green" id="resume-button">Lanjut main</button>
+          <button class="button" id="quit-button">Keluar</button>
+        </div>
+      </div>
+      <div id="help" class="overlay" hidden>
+        <div class="dialog">
+          <h2>Cara main</h2>
+          <ul class="steps">
+            <li>
+              <b>Seruduk.</b> Tahan tombol. Power naik, lalu turun lagi. Lepas saat power di puncak
+              untuk seruduk Mantap.
+            </li>
+            <li>
+              <b>Tangkis.</b> Tahan tombol sebelum lawan sampai. Tangkis tepat sebelum benturan
+              membuat lawan pusing. Lalu serang.
+            </li>
+            <li>
+              <b>Skill.</b> Bar kuning terisi saat kamu kena atau mengenai lawan. Tekan Skill saat
+              bar penuh.
+            </li>
+            <li>
+              <b>Tanduk lawan tanduk.</b> Jika dua domba menyeruduk bersamaan, power yang lebih
+              besar menang.
+            </li>
+            <li>
+              <b>Tenaga.</b> Bar hijau berkurang saat menyeruduk dan menangkis. Tunggu sebentar
+              supaya terisi.
+            </li>
+            <li>
+              <b>Menang.</b> Habiskan darah lawan. Yang lebih dulu menang dua ronde adalah juara.
+            </li>
+          </ul>
+          <p id="keyboard-help">Papan ketik: A tangkis, S seruduk, D skill. Pemain 2: J, K, L.</p>
+          <button class="button red" id="help-close-button">Mengerti</button>
+        </div>
+      </div>
+    </div>
+    <script src="sim.js"></script>
+    <script src="renderer.js"></script>
+    <script src="audio.js"></script>
+    <script src="connection.js"></script>
+    <script src="game.js"></script>
+  </body>
 </html>
