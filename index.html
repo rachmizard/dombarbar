@@ -585,6 +585,15 @@
           background: #167d42;
           color: #fff;
         }
+        #player-count {
+          flex: none;
+          border: 2px solid var(--ink);
+          border-radius: 10px;
+          padding: 3px 10px;
+          font-weight: 800;
+          font-size: 14px;
+          white-space: nowrap;
+        }
         #online-status,
         #pen-status {
           font-size: 16px;
@@ -604,7 +613,8 @@
           <button class="icon-button" id="online-back-button" aria-label="Kembali">
             <svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8" /></svg>
           </button>
-          <h2>Main online</h2>
+          <h2 style="font-size: 20px">Main online</h2>
+          <span id="player-count" hidden></span>
         </div>
         <p id="online-status" role="status"></p>
         <div id="pen-list" class="card-list"></div>

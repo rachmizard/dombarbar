@@ -62,6 +62,7 @@ Rumus kerusakan ada di fungsi `strikeDamage`. Batas seruduk "Mantap" ada di `STR
 - Kerusakan hanya diputuskan oleh tuan rumah.
 - **Cari lawan acak** memasukkan pemain ke kandang yang baru berisi satu orang. Kalau tidak ada, ia membuka kandang sendiri dan menunggu. Laga mulai sendiri, dan lawan yang tidak kunjung siap dilewati.
 - Jika tuan rumah keluar, pemain yang paling lama di kandang menggantikannya.
+- Layar **Main online** menampilkan jumlah semua pemain yang sedang membuka game, termasuk yang di kandang dan yang sedang adu.
 
 - Server hanya meneruskan data antar-HP. Server tidak tahu aturan main.
 

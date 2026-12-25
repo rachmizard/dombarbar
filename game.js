@@ -1301,6 +1301,7 @@
     const isPen = typeof presence.pen === "string" && PEN_PATTERN.test(presence.pen);
     return {
       id: peer.peer,
+      hasProfile: !!presence.name, // false until the game on their side has introduced itself
       name: sanitizeName(presence.name) || "Tamu",
       look: sanitizeLook(presence.look),
       pen: isPen ? presence.pen : null,
@@ -1373,7 +1374,7 @@
   function readyStatusText(penCount) {
     if (penCount) return "Pilih kandang yang sudah buka, atau tekan Cari lawan acak.";
     const visitors = [...net.people.values()].filter(
-      (person) => person.id !== net.selfId && !person.pen && person.source.presence.name,
+      (person) => person.id !== net.selfId && !person.pen && person.hasProfile,
     ).length;
     if (visitors) {
       return `${visitors} teman sedang membuka halaman ini. Buka kandang, lalu minta mereka masuk.`;
@@ -1407,6 +1408,8 @@
     }
     return "Menyambungkan…";
   }
+  /* Everyone who has the game open, including this player and people in a pen or a match. */
+  const countPlayers = () => [...net.people.values()].filter((person) => person.hasProfile).length;
   function groupByPen() {
     const pens = new Map();
     for (const person of net.people.values()) {
@@ -1449,6 +1452,9 @@
     const pens = isReady ? groupByPen() : new Map();
     const notice = net.onlineNotice ? net.onlineNotice + " " : "";
     $("online-status").textContent = notice + onlineStatusText(isReady, pens.size);
+    const playerCount = isReady ? countPlayers() : 0;
+    $("player-count").hidden = !playerCount;
+    $("player-count").textContent = playerCount + " pemain";
     $("random-opponent-button").disabled = !isReady;
     $("create-pen-button").disabled = !isReady;
     const key = JSON.stringify(
