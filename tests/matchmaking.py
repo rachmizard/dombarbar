@@ -1,4 +1,4 @@
-"""Tests the random opponent search, against the real server.
+"""Tests the player count and the random opponent search, against the real server.
 
 Run `npm run dev` first, then: python3 tests/matchmaking.py [address]
 Nobody else may be in the lobby. Screenshots are written to tests/output/.
@@ -69,6 +69,34 @@ def close(phones):
     for phone in phones:
         phone.goto("about:blank")  # leaving the page tells the server, closing it may not
         phone.close()
+
+
+def shows_player_count(phone, count, seconds=5):
+    expression = f"document.getElementById('player-count').innerText === '{count} pemain'"
+    return is_true_soon(phone, expression, seconds)
+
+
+def check_player_count(context):
+    (first,) = open_lobby(context, "A")
+    check("alone in the lobby: one player", shows_player_count(first, 1))
+    (second,) = open_lobby(context, "B")
+    on_menu = open_phone(context, BASE_URL)
+    counted = [shows_player_count(phone, 3) for phone in (first, second)]
+    check("everyone who has the game open is counted", all(counted), counted)
+    second.click("#create-pen-button")
+    first.wait_for_selector("#pen-list .card")
+    check("a player in a pen still counts", shows_player_count(first, 3))
+    screenshot(first, "m0.png")
+
+    first.evaluate("__game.net.room.disconnect()")
+    hidden = is_true_soon(first, "document.getElementById('player-count').hidden")
+    check("no count while disconnected", hidden)
+    check("the count returns after reconnecting", shows_player_count(first, 3))
+
+    first.bring_to_front()
+    close([second, on_menu])
+    check("players who leave are no longer counted", shows_player_count(first, 1, 9))
+    close([first])
 
 
 def check_two_searchers(context):
@@ -243,6 +271,7 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         for run in (
+            check_player_count,
             check_two_searchers,
             check_simultaneous_searchers,
             check_pen_opened_by_hand,
