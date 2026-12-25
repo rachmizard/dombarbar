@@ -32,7 +32,7 @@ Kontrol papan ketik: `A` tangkis, `S` seruduk, `D` skill. Pemain 2: `J`, `K`, `L
 | `index.html`           | Layar, gaya, dan tombol                                     |
 | `sim.js`               | Aturan main dan lawan komputer. Murni, tanpa DOM            |
 | `renderer.js`          | Gambar domba dan arena                                      |
-| `audio.js`             | Musik kendang dan efek suara                                |
+| `audio.js`             | Musik kendang, musik laga, dan efek suara                   |
 | `game.js`              | Kontrol, kamera, efek, dan mode online                      |
 | `connection.js`        | Penghubung game ke server online                            |
 | `server/index.js`      | Server online (Cloudflare Worker dan Durable Object)        |
@@ -43,6 +43,7 @@ Kontrol papan ketik: `A` tangkis, `S` seruduk, `D` skill. Pemain 2: `J`, `K`, `L
 | `tests/online.py`      | Tes laga online tiga pemain                                 |
 | `tests/connection.py`  | Tes link undangan dan putus sambung                         |
 | `tests/matchmaking.py` | Tes cari lawan acak                                         |
+| `tests/music.py`       | Tes musik laga: pudar masuk, pudar keluar, dan pengulangan  |
 
 Nama variabel, fungsi, dan komentar di kode memakai bahasa Inggris. Teks yang dilihat pemain tetap bahasa Indonesia.
 
@@ -54,6 +55,22 @@ Nama variabel, fungsi, dan komentar di kode memakai bahasa Inggris. Teks yang di
 4. Periksa peluang menang tiap domba. Targetnya mendekati 50%.
 
 Rumus kerusakan ada di fungsi `strikeDamage`. Batas seruduk "Mantap" ada di `STRONG_POWER`. Jendela tangkis pas ada di `PERFECT_BLOCK_TICKS`.
+
+## Musik laga
+
+Musik laga adalah beat jedag-jedug asli, dibuat langsung oleh `audio.js` tanpa berkas suara. Musik masuk pelan-pelan saat laga mulai dan memudar saat pemenang diumumkan.
+
+- Ubah nada dan pola di `BEAT_SECTIONS`. Satu teks adalah satu bar berisi 16 langkah.
+- Ubah kecepatan di `BEAT_TEMPO`.
+- Ubah berat kick di `KICK_DRIVE`. Makin tinggi, makin keras dan kasar.
+- Ubah lama pudar di `SONG_FADE_IN_SECONDS` dan `SONG_FADE_OUT_SECONDS`.
+- Ubah volume di `MUSIC_VOLUME`. Musik menu ikut berubah.
+
+Untuk memakai lagu sendiri:
+
+1. Siapkan lagu yang boleh kamu sebarkan. Repo dan situs game terbuka untuk umum.
+2. Potong lagunya. Potongan 30 sampai 60 detik cukup, karena lagu diputar berulang.
+3. Simpan sebagai `match-song.mp3` di folder utama repo. Lagu itu menggantikan beat bawaan.
 
 ## Cara kerja mode online
 
@@ -97,6 +114,7 @@ npm test                    # keseimbangan domba dan server
 
 pip install playwright
 playwright install chromium
+python3 tests/music.py                          # musik laga, tanpa server
 python3 tests/connection.py                     # link undangan dan putus sambung
 python3 tests/matchmaking.py                    # cari lawan acak
 python3 tests/online.py http://127.0.0.1:8787   # laga tiga pemain di server
