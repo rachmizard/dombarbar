@@ -110,7 +110,7 @@
     $("pads").hidden = !isMatch;
     $("pause").hidden = true;
     game.paused = false;
-    GameAudio.setMusic(isMatch || name === "menu", isMatch ? 116 : 96);
+    GameAudio.setMusic(isMatch || name === "menu" ? name : null);
     if (name === "menu") startDemo();
     if (name === "select") renderSelect();
     if (name === "online") {
@@ -825,6 +825,7 @@
         announce(isDecider ? "Penentuan" : "Ronde " + lastRound, 1.3);
       }
     }
+    if (match.phase === "over") GameAudio.endMatchSong();
     if (match.phase === "ready" && match.phaseTick === 2) {
       game.paletteIndex = Math.min(2, match.round - 1);
     }
