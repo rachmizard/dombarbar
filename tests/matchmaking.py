@@ -39,6 +39,22 @@ SLOW_CONNECTION = """
 })();
 """
 
+# Browsers run the timers of a background tab about once per minute: here the clock skips a minute
+# before every run, so that the test does not have to wait for it.
+BACKGROUND_TIMERS = """
+(() => {
+  const { now } = Date;
+  const originalSetInterval = window.setInterval;
+  let skippedMs = 0;
+  Date.now = () => now() + skippedMs;
+  window.setInterval = (fn, ms) =>
+    originalSetInterval(() => {
+      if (ms >= 1000) skippedMs += 60_000;
+      fn();
+    }, ms);
+})();
+"""
+
 
 def open_lobby(context, *names):
     phones = [open_phone(context, BASE_URL) for _ in names]
@@ -97,6 +113,19 @@ def check_player_count(context):
     close([second, on_menu])
     check("players who leave are no longer counted", shows_player_count(first, 1, 9))
     close([first])
+
+
+def check_background_tab(context):
+    (first,) = open_lobby(context, "A")
+    background = context.new_page()
+    background.add_init_script(BACKGROUND_TIMERS)
+    sockets = []
+    background.on("websocket", sockets.append)
+    background.goto(BASE_URL)
+    background.wait_for_timeout(8500)  # three pings
+    check("a background tab stays connected", len(sockets) == 1, len(sockets))
+    check("a background tab still counts", shows_player_count(first, 2))
+    close([first, background])
 
 
 def check_two_searchers(context):
@@ -272,6 +301,7 @@ def main():
         browser = playwright.chromium.launch()
         for run in (
             check_player_count,
+            check_background_tab,
             check_two_searchers,
             check_simultaneous_searchers,
             check_pen_opened_by_hand,

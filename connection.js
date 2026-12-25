@@ -66,7 +66,7 @@
     let isFinished = false; // gave up for good
     let attempts = 0;
     let reconnectTimer = 0;
-    let lastHeardAt = 0;
+    let unansweredPingAt = 0; // when we sent a ping that nothing has followed yet, or 0
     let disconnectedAt = 0;
 
     let myId = "";
@@ -133,7 +133,7 @@
     }
 
     function handleMessage(e) {
-      lastHeardAt = Date.now();
+      unansweredPingAt = 0;
       if (e.data === "pong") return;
       let message;
       try {
@@ -171,7 +171,7 @@
         return fail("unreachable");
       }
       ws = socket;
-      lastHeardAt = Date.now();
+      unansweredPingAt = 0;
       // Events from a socket that has been replaced are ignored.
       socket.onopen = () => {
         if (socket === ws) send({ key });
@@ -219,8 +219,13 @@
 
     setInterval(() => {
       if (isReady) {
+        // Background tabs run this only once per minute, so count from the ping, not the last run.
+        if (unansweredPingAt && Date.now() - unansweredPingAt > SILENCE_TIMEOUT_MS) {
+          dropSilentSocket();
+          return;
+        }
         send("ping");
-        if (Date.now() - lastHeardAt > SILENCE_TIMEOUT_MS && ws) dropSilentSocket();
+        unansweredPingAt = unansweredPingAt || Date.now();
         return;
       }
       const isAlone = disconnectedAt && Date.now() - disconnectedAt > ALONE_TIMEOUT_MS;
